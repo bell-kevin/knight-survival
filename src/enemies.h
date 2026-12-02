@@ -15,6 +15,8 @@ enum EnemyKind
     CHAMPION,   // takes a few hits, and hits harder
     BRUTE,      // big and slow, takes a beating, hits very hard
     WARLORD,    // the boss
+    LANCER,     // lowers its lance, then rushes straight ahead
+    CAPTAIN,    // calls two scouts when reduced to half health
     ENEMY_KINDS
 };
 
@@ -38,6 +40,8 @@ inline const EnemyType ENEMY_TYPES[ENEMY_KINDS] = {
     {"champion", 40, 95, 3, 40, 30},
     {"brute", 52, 55, 8, 60, 60},
     {"warlord", 60, 72, 25, 100, 250},
+    {"lancer", 40, 90, 4, 35, 40},
+    {"captain", 46, 68, 8, 35, 75},
 };
 
 inline const EnemyType &enemyType(int kind)

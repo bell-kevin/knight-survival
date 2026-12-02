@@ -14,7 +14,9 @@ guy takes some of your health, and when it's gone you're out until you jump back
 your health back when you do, and at the start of every level. If everybody is out, the world
 starts over at level 1.
 
-There are eight levels, and after the last one the first comes round again with more bad guys.
+There are twelve levels. Beyond the Warlord's Hall, you cross the Jousting Lists, the Barracks
+and the Chain Bridge to reach the Crown Vault. Its door takes you back to the first level with
+one more bad guy on each map.
 They are maps made with the free [Tiled](https://www.mapeditor.org/) editor, and you can
 [make your own](maps/README.md).
 
@@ -26,14 +28,16 @@ They are maps made with the free [Tiled](https://www.mapeditor.org/) editor, and
 | Green scout | Small and quick | 1 | 15 health | 15 |
 | Purple champion | A little quicker than a red knight | 3 | 40 health | 30 |
 | Bronze brute | Big and slow | 8 | 60 health | 60 |
-| The warlord | Huge, crowned, and waiting in the last hall | 25 | all of it | 250 |
+| Teal lancer | Stops to aim. Sidestep the arrows, then shoot while it recovers | 4 | 35 health | 40 |
+| Burgundy captain | Carries a flag and calls up to two scouts when its health reaches the mark on its bar | 8 | 35 health | 75 |
+| The warlord | Huge and crowned, guarding the Warlord's Hall and the Crown Vault | 25 | all of it | 250 |
 
 You have 100 health. A bad guy that touches you pushes you back, and you blink for a moment
 while nothing can hurt you again. The ones that take more than one shot carry a health bar, and
 flash when a bullet hits them. They are all the red knight, recolored by the game, and how strong
 each kind is lives in [`src/enemies.h`](src/enemies.h).
 
-![The last level, The Warlord's Hall: the crowned warlord on the carpet before the door, two purple champions, a bronze brute, a green scout and a red knight, and three knights shooting at them](screenshotsGIFS/warlords-hall.png)
+![Level 8, The Warlord's Hall, with the crowned warlord on the carpet before the door, two purple champions, a bronze brute, a green scout and a red knight, and three knights shooting at them](screenshotsGIFS/warlords-hall.png)
 
 ## How to play
 

@@ -81,8 +81,7 @@ const SDL_Color TINTS[MAX_PLAYERS + 1] = {
     {100, 225, 255, 255}, {255, 140, 200, 255}, {245, 230, 100, 255},
 };
 
-// The bad guys are all the red knight, recolored: the red of its armor becomes `body`, and for
-// the warlord, the darker reds (its shading and shoulders) become gold `trim`. Alpha 0: keep it.
+// The red knight's armor becomes `body`, with optional `trim` on the shoulders and in the shadows.
 struct Armor
 {
     SDL_Color body, trim;
@@ -93,9 +92,11 @@ const Armor ARMOR[ENEMY_KINDS] = {
     {{150, 70, 215, 255}, {0, 0, 0, 0}},      // champion: purple
     {{215, 120, 30, 255}, {0, 0, 0, 0}},      // brute: bronze
     {{78, 78, 96, 255}, {225, 170, 30, 255}}, // warlord: black steel and gold
+    {{28, 176, 188, 255}, {165, 216, 224, 255}}, // lancer: teal and silver
+    {{146, 42, 68, 255}, {238, 213, 163, 255}},  // captain: burgundy and ivory
 };
 // What the "LEVEL n" banner calls them
-const char *const CROWD_NAMES[ENEMY_KINDS] = {"RED KNIGHTS", "SCOUTS", "CHAMPIONS", "BRUTES", "THE WARLORD"};
+const char *const CROWD_NAMES[ENEMY_KINDS] = {"RED KNIGHTS", "SCOUTS", "CHAMPIONS", "BRUTES", "THE WARLORD", "LANCERS", "CAPTAINS"};
 
 // One knight color, facing all 8 ways
 struct Knight
@@ -571,6 +572,46 @@ void drawHealth(SDL_Renderer *renderer, int health, float x, float y, float unit
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 
+// Mark the direction the lancer has committed to while players still have time to sidestep.
+void drawChargeWarning(SDL_Renderer *renderer, const EnemyState &enemy, const Level &level)
+{
+    Point d = enemy.charge.direction;
+    float half = enemyType(LANCER).size / 2;
+    Rect previous{enemy.x, enemy.y, half * 2, half * 2};
+    for (float distance = half + 14; distance <= LANCER_DASH_SPEED * LANCER_DASH_TIME; distance += 32)
+    {
+        float x = enemy.x + d.x * distance, y = enemy.y + d.y * distance;
+        if (!level.clearPath(previous, {x, y}))
+            break;
+        previous.x = x;
+        previous.y = y;
+        SDL_FPoint tip{x + half, y + half};
+        auto arrow = [&](float length, float width, SDL_Color color) {
+            float backX = tip.x - d.x * length, backY = tip.y - d.y * length;
+            fillTriangles(renderer, {tip, {backX - d.y * width, backY + d.x * width},
+                                          {backX + d.y * width, backY - d.x * width}}, color);
+        };
+        arrow(13, 8, {13, 48, 57, 255});
+        tip.x -= d.x * 3;
+        tip.y -= d.y * 3;
+        arrow(8, 4, {156, 251, 249, 255});
+    }
+}
+
+// The captain carries a swallowtail standard above its shoulder.
+void drawStandard(SDL_Renderer *renderer, const SDL_FRect &body)
+{
+    float x = body.x + body.w - 6, y = body.y + 1;
+    SDL_FRect pole{x, y, 3, 23};
+    SDL_SetRenderDrawColor(renderer, 71, 43, 30, 255);
+    SDL_RenderFillRectF(renderer, &pole);
+    fillTriangles(renderer, {{x + 2, y}, {x + 18, y}, {x + 2, y + 9},
+                             {x + 2, y + 2}, {x + 17, y + 11}, {x + 2, y + 11}}, {130, 30, 60, 255});
+    SDL_FRect stripe{x + 4, y + 1, 3, 9};
+    SDL_SetRenderDrawColor(renderer, 249, 225, 172, 255);
+    SDL_RenderFillRectF(renderer, &stripe);
+}
+
 // Over a bad guy that takes more than one hit: how many it has left. The warlord also wears a crown.
 void drawEnemyHealth(SDL_Renderer *renderer, const EnemyState &enemy)
 {
@@ -585,6 +626,12 @@ void drawEnemyHealth(SDL_Renderer *renderer, const EnemyState &enemy)
     SDL_FRect bar{frame.x + 1, frame.y + 1, w * std::clamp((float)enemy.health / (float)type.health, 0.0f, 1.0f), h};
     SDL_SetRenderDrawColor(renderer, 235, 65, 50, 255);
     SDL_RenderFillRectF(renderer, &bar);
+    if (enemy.kind == CAPTAIN && enemy.health > type.health / 2)
+    {
+        SDL_FRect rallyMark{middleX - 1, bar.y, 2, h};
+        SDL_SetRenderDrawColor(renderer, 249, 225, 172, 255);
+        SDL_RenderFillRectF(renderer, &rallyMark);
+    }
     if (enemy.kind == WARLORD)
     {
         float bottom = frame.y - 3, top = bottom - 12, left = middleX - 12;
@@ -600,9 +647,11 @@ void drawEnemyHealth(SDL_Renderer *renderer, const EnemyState &enemy)
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 
-// The bad guys a level has, for its banner: "SCOUTS, RED KNIGHTS AND THE WARLORD"
-std::string crowdOf(const Level &level)
+// New encounters can teach a move. Other maps announce their roster as before.
+std::string levelHint(const Level &level)
 {
+    if (!level.hint.empty())
+        return level.hint;
     bool has[ENEMY_KINDS] = {};
     for (const auto *spots : {&level.enemyStarts, &level.enemySpawns})
     {
@@ -612,7 +661,7 @@ std::string crowdOf(const Level &level)
     if (level.enemySpawns.empty())
         has[RED_KNIGHT] = true; // newcomers come from anywhere, as red knights
     std::vector<std::string> names;
-    for (int kind : {SCOUT, RED_KNIGHT, CHAMPION, BRUTE, WARLORD}) // weakest first, the boss last
+    for (int kind : {SCOUT, RED_KNIGHT, CHAMPION, LANCER, BRUTE, CAPTAIN, WARLORD})
     {
         if (has[kind])
             names.push_back(CROWD_NAMES[kind]);
@@ -620,7 +669,8 @@ std::string crowdOf(const Level &level)
     std::string list;
     for (size_t i = 0; i < names.size(); i++)
         list += (i == 0 ? "" : i + 1 == names.size() ? " AND " : ", ") + names[i];
-    return list;
+    std::string warning = "WATCH OUT FOR " + list;
+    return textWidth(warning, 2) <= W - 24 ? warning : list;
 }
 
 // Which level a snapshot is in, as a key: "<world>:<level number>:<map>"
@@ -1236,6 +1286,10 @@ void drawField(Game &g)
     for (const Door &door : level.doors)
         drawDoor(g, door, world.coinsLeft == 0);
 
+    for (const auto &enemy : world.enemies)
+        if (enemy.charge.phase == ChargePhase::Windup)
+            drawChargeWarning(renderer, enemy, level);
+
     // Draw Coins (gold, round, turning)
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     float seconds = (float)SDL_GetTicks() / 1000.0f;
@@ -1272,7 +1326,10 @@ void drawField(Game &g)
         if (playing)
             consider(g.player.x, g.player.y);
         SDL_FRect rect{enemy.x, enemy.y, size, size};
-        SDL_Texture *look = g.enemies[(size_t)std::clamp(enemy.kind, 0, ENEMY_KINDS - 1)].look[facing(targetX - middleX, targetY - middleY, SOUTH)];
+        int face = facing(targetX - middleX, targetY - middleY, SOUTH);
+        if (enemy.charge.phase != ChargePhase::Ready)
+            face = facing(enemy.charge.direction.x, enemy.charge.direction.y, face);
+        SDL_Texture *look = g.enemies[(size_t)std::clamp(enemy.kind, 0, ENEMY_KINDS - 1)].look[face];
         drawKnight(renderer, look, rect, {255, 50, 50, 255});
         if (enemy.hurt && look) // drawn again on top, added: it lights up
         {
@@ -1280,6 +1337,8 @@ void drawField(Game &g)
             SDL_RenderCopyF(renderer, look, nullptr, &rect);
             SDL_SetTextureBlendMode(look, SDL_BLENDMODE_BLEND);
         }
+        if (enemy.kind == CAPTAIN)
+            drawStandard(renderer, rect);
     }
     for (const auto &enemy : world.enemies) // their health bars go over everything nearby
         drawEnemyHealth(renderer, enemy);
@@ -1345,9 +1404,7 @@ void drawField(Game &g)
 
     if (g.state == GameState::PLAYING && g.levelBanner > 0)
     {
-        std::string crowd = crowdOf(level), warning = "WATCH OUT FOR " + crowd;
-        drawBanner(renderer, "LEVEL " + std::to_string(world.level), level.name, g.levelBanner, GOLD,
-                   textWidth(warning, 2) <= W - 24 ? warning : crowd);
+        drawBanner(renderer, "LEVEL " + std::to_string(world.level), level.name, g.levelBanner, GOLD, levelHint(level));
     }
     else if (g.state == GameState::PLAYING && g.doorBanner > 0)
         drawBanner(renderer, "THE DOOR IS OPEN!", "GO THROUGH IT TO THE NEXT LEVEL", g.doorBanner, GOLD);

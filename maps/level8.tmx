@@ -54,7 +54,7 @@
  <objectgroup id="3" name="doors">
   <object id="1" name="door" x="368" y="128" width="32" height="32">
    <properties>
-    <property name="destination" value="level1"/>
+    <property name="destination" value="level9"/>
    </properties>
   </object>
  </objectgroup>

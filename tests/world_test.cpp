@@ -245,6 +245,114 @@ static void badGuysTakeTheirHits()
     CHECK(next.snapshot(0).enemies[0].health == enemyType(BRUTE).health);
 }
 
+static void lancerChargesInTheWarnedDirection()
+{
+    // The knight has room to dodge south. A solid wall at x = 224 cuts the charge short.
+    LevelSet room = loadLevels({drawnMap("yard.tmx", {"########", "#P.....#", "#......#", "#......#",
+                                                      "#......#", "#......#", "#......#", "#......#",
+                                                      "#......#", "#......#", "########"})});
+    World world(1, 1, &room);
+    Snapshot seed;
+    seed.enemies = {{64, 64, LANCER}};
+    seed.players = {{1, 160, 136}}; // 96 px east, 72 px south: aim (0.8, 0.6)
+    seed.coins.assign(COIN_COUNT, {172, 265});
+    world.seed(seed);
+    world.step(TICK);
+    CHECK(world.snapshot(0).enemies[0].charge.phase == ChargePhase::Windup);
+    world.setPlayerPosition(1, 52, 214);
+    run(world, 0.3f);
+    EnemyState e = world.snapshot(0).enemies[0];
+    CHECK(e.charge.phase == ChargePhase::Windup && e.x == 64 && e.y == 64);
+    for (int i = 0; i < 60 && world.snapshot(0).enemies[0].charge.phase == ChargePhase::Windup; i++)
+        world.step(TICK);
+    run(world, 0.1f);
+    e = world.snapshot(0).enemies[0];
+    CHECK(e.charge.phase == ChargePhase::Dash && e.x > 94);
+    CHECK(std::fabs(e.y - 64 - (e.x - 64) * 0.75f) < 1); // still on the original line
+
+    Snapshot received;
+    CHECK(decodeSnapshot(encodeSnapshot(world.snapshot(0)), received));
+    if (received.enemies.size() != 1)
+        return;
+    World next(1, 2, &room);
+    next.seed(received);
+    EnemyState carried = next.snapshot(0).enemies[0];
+    CHECK(carried.charge.phase == ChargePhase::Dash);
+    CHECK(std::fabs(carried.charge.remaining - e.charge.remaining) < TICK);
+    CHECK(std::fabs(carried.charge.direction.x - 0.8f) < 0.01f && std::fabs(carried.charge.direction.y - 0.6f) < 0.01f);
+    run(next, 0.26f);
+    e = next.snapshot(0).enemies[0];
+    CHECK(e.charge.phase == ChargePhase::Recovery); // hit the wall before running out of charge
+    CHECK(e.x >= 178 && e.x + enemyType(LANCER).size <= 224 && std::fabs(e.y - 154) < 6);
+    run(next, 0.3f);
+    EnemyState resting = next.snapshot(0).enemies[0];
+    CHECK(resting.charge.phase == ChargePhase::Recovery && resting.x == e.x && resting.y == e.y);
+    run(next, 0.65f);
+    CHECK(next.snapshot(0).enemies[0].charge.phase == ChargePhase::Windup); // ready to aim again
+}
+
+static void captainCallsScoutsAtHalfHealth()
+{
+    for (int crowd : {1, MAX_ENEMIES - 1, MAX_ENEMIES})
+    {
+        World world(1, 1, &OPEN);
+        Snapshot seed;
+        seed.players = {{1, 600, 400}};
+        seed.coins.assign(COIN_COUNT, {450, 100});
+        seed.enemies = {{0, 0, CAPTAIN, enemyType(CAPTAIN).health / 2 + 2}}; // at the edge of the field
+        seed.enemies.resize((size_t)crowd, {550, 100, RED_KNIGHT});
+        world.seed(seed);
+        auto hitCaptain = [](World &host) {
+            EnemyState captain = host.snapshot(0).enemies.front();
+            host.addBullet(captain.x + 4, captain.y + 4, 1, 0);
+            host.step(TICK);
+        };
+        hitCaptain(world);
+        CHECK((int)world.snapshot(0).enemies.size() == crowd); // still above half health
+        hitCaptain(world);
+        Snapshot s = world.snapshot(0);
+        int expected = std::min(2, MAX_ENEMIES - crowd);
+        int scouts = 0;
+        for (const EnemyState &e : s.enemies)
+        {
+            if (e.kind == SCOUT)
+            {
+                scouts++;
+                CHECK(!world.level().blocked({e.x, e.y, enemyType(SCOUT).size, enemyType(SCOUT).size}));
+            }
+        }
+        CHECK(s.enemies[0].health == enemyType(CAPTAIN).health / 2 && scouts == expected);
+        CHECK((int)s.enemies.size() == crowd + expected && s.score == 0);
+        World next(1, 2, &OPEN);
+        next.seed(s);
+        hitCaptain(next);
+        CHECK(next.snapshot(0).enemies.size() == s.enemies.size()); // even a new host only calls them once
+    }
+}
+
+static void lancerGoesAroundGrazingCorners()
+{
+    LevelSet yard = OPEN;
+    Level &level = yard.levels.front();
+    level.walls[5 * level.cols + 4] = 1; // one pillar at (128, 160)
+    level.prepare();
+    World world(1, 1, &yard);
+    Snapshot seed;
+    seed.players = {{1, 160, 49}};
+    seed.enemies = {{60, 149, LANCER}}; // a straight charge clips the pillar by one pixel
+    seed.coins.assign(COIN_COUNT, {500, 500});
+    world.seed(seed);
+    bool reached = false;
+    for (int i = 0; i < 6 * 60 && !reached; i++)
+    {
+        world.step(TICK);
+        EnemyState e = world.snapshot(0).enemies.front();
+        reached = checkCollision({e.x, e.y, enemyType(LANCER).size, enemyType(LANCER).size},
+                                 {160, 49, PLAYER_SIZE, PLAYER_SIZE});
+    }
+    CHECK(reached); // it must go around instead of charging the same corner over and over
+}
+
 static void worldResetsOnlyWhenEveryoneIsDead()
 {
     World world(1, 1, &OPEN);
@@ -490,6 +598,9 @@ static void wallsStopKnightsAndBullets()
     level.slide(knight, -100, 0);
     CHECK(knight.x == 192);
     CHECK(!level.clearPath({40, 104, 40, 40}, {240, 104}) && level.clearPath({40, 40, 40, 40}, {240, 40}));
+    // A lancer's diagonal can graze the block's top-left corner between two positions on the path.
+    CHECK(level.clearPath({74, 70, 40, 40}, {102, 42}));   // touches at one instant
+    CHECK(!level.clearPath({74, 71, 40, 40}, {102, 43}));  // crosses a pixel farther in
 
     World world(1, 1, &set);
     Snapshot seed;
@@ -735,7 +846,7 @@ static void builtInLevelsArePlayable()
     for (auto &problem : set.problems)
         std::printf("map problem: %s\n", problem.c_str());
     CHECK(set.problems.empty());
-    CHECK(set.levels.size() >= 8);
+    CHECK(set.levels.size() >= 12);
     for (const Level &level : set.levels)
     {
         auto reachable = [&](Point middle, float size) { // a knight's spot there, and room for this one
@@ -771,17 +882,35 @@ static void builtInLevelsArePlayable()
         CHECK(ok);
     }
 
-    // Going through the first door of every level visits them all, in order, and comes back round
-    std::vector<int> visited;
-    for (int map = 0; (int)visited.size() <= (int)set.levels.size() && !set.levels[(size_t)map].doors.empty();)
+    // Collect the coins and take the first door on every map, through the finale and back to level 1.
+    World world(1, 7, &set);
+    int id = world.addPlayer();
+    bool metLancer = false, metCaptain = false;
+    for (size_t i = 0; i < set.levels.size(); i++)
     {
-        visited.push_back(map);
-        map = set.levels[(size_t)map].doors[0].destination;
+        const Level &level = world.level();
+        Snapshot s = world.snapshot(0);
+        for (int n = 0; n < level.coins && s.coinsLeft > 0; n++)
+        {
+            world.setPlayerPosition(id, s.coins.front().x, s.coins.front().y);
+            world.step(TICK);
+            s = world.snapshot(0);
+        }
+        CHECK(s.coinsLeft == 0);
+        for (const EnemyState &e : s.enemies)
+        {
+            metLancer |= e.kind == LANCER;
+            metCaptain |= e.kind == CAPTAIN;
+        }
+        if (level.doors.empty())
+            return; // already reported above
+        const Rect &door = level.doors.front().area;
+        world.setPlayerPosition(id, door.x + (door.w - PLAYER_SIZE) / 2, door.y + (door.h - PLAYER_SIZE) / 2);
+        world.step(TICK);
+        s = world.snapshot(0);
+        CHECK(s.level == (int)i + 2 && s.map == (int)((i + 1) % set.levels.size()));
     }
-    bool inOrder = visited.size() == set.levels.size() + 1 && visited.back() == 0;
-    for (size_t i = 0; inOrder && i < set.levels.size(); i++)
-        inOrder = visited[i] == (int)i;
-    CHECK(inOrder);
+    CHECK(metLancer && metCaptain);
 }
 
 int main()
@@ -792,6 +921,9 @@ int main()
     bulletsHitEnemies();
     enemiesChaseTheLiving();
     badGuysTakeTheirHits();
+    lancerChargesInTheWarnedDirection();
+    lancerGoesAroundGrazingCorners();
+    captainCallsScoutsAtHalfHealth();
     bigBadGuysGetThroughNarrowWays();
     spawnPointsBringTheirKind();
     worldResetsOnlyWhenEveryoneIsDead();

@@ -16,8 +16,12 @@ level the first one comes round again, with one more bad guy each time.
 | 4 | [`level4.tmx`](level4.tmx): The Labyrinth | 12 | red knights, a champion, a brute |
 | 5 | [`level5.tmx`](level5.tmx): The Pillar Hall, with a carpet to the door | 12 | scouts, red knights, champions |
 | 6 | [`level6.tmx`](level6.tmx): The Crossroads, four rooms around a wooden cross | 12 | scouts, red knights, brutes |
-| 7 | [`level7.tmx`](level7.tmx): The Inner Court, a walled court with four gates | 14 | all but the warlord |
-| 8 | [`level8.tmx`](level8.tmx): The Warlord's Hall | 15 | all of them, and the warlord before the door |
+| 7 | [`level7.tmx`](level7.tmx): The Inner Court, a walled court with four gates | 14 | red knights, scouts, champions, brutes |
+| 8 | [`level8.tmx`](level8.tmx): The Warlord's Hall | 15 | red knights, scouts, champions, brutes and the warlord |
+| 9 | [`level9.tmx`](level9.tmx): The Jousting Lists, three long lanes with gaps in the rails | 14 | lancers, scouts, red knights |
+| 10 | [`level10.tmx`](level10.tmx): The Barracks, bunk rooms with two ways onto the assembly floor | 15 | a captain, red knights, scouts, champions |
+| 11 | [`level11.tmx`](level11.tmx): The Chain Bridge, staggered crossings around a central landing | 16 | a captain, lancers, scouts, red knights |
+| 12 | [`level12.tmx`](level12.tmx): The Crown Vault, an eight-sided gallery around a stone altar | 18 | the warlord, a captain, lancers, brutes, champions |
 
 ## Making a level
 
@@ -36,12 +40,13 @@ level the first one comes round again, with one more bad guy each time.
    | `enemies` | Object layer | Points where a bad guy is already waiting when the level starts. |
 
    Which kind of bad guy a point is (or brings) is its **Class** in Tiled: `red`, `scout`,
-   `champion`, `brute` or `warlord` (see the [README](../README.md#the-bad-guys) for what they
-   do). Without one it's a red knight. A point in the `enemies` layer can also just be named
-   after its kind, like `scout`.
+   `champion`, `brute`, `warlord`, `lancer` or `captain`. See [The bad guys](../README.md#the-bad-guys) for
+   what each one does. Without a class it's a red knight. A point in the `enemies` layer can
+   also just be named after its kind, like `scout`.
 
 4. **Map > Map Properties**: add `name` (shown when the level starts) and `coins` (an int: how
-   many coins open the doors; 10 if you leave it out).
+   many coins open the doors; 10 if you leave it out). An optional short `hint` replaces the
+   list of enemies on the opening banner.
 5. Build the game; it picks up new and changed maps by itself. Then run the tests
    (`ctest --test-dir build`): they check that every map loads, that the players can get from
    where they start to every door, bad guy and coin, that every bad guy fits where it stands,
