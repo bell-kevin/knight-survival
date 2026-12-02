@@ -647,6 +647,7 @@ bool readMap(const std::string &fileName, const XmlNode &map, const std::vector<
     level.walls.assign((size_t)(cols * rows), 0);
     auto properties = map.properties();
     level.name = properties["name"].empty() ? level.id : properties["name"];
+    level.hint = properties["hint"];
     if (!properties["coins"].empty())
         level.coins = std::clamp(std::atoi(properties["coins"].c_str()), 0, 100000);
 
@@ -750,15 +751,42 @@ void Level::slide(Rect &r, float dx, float dy) const
     }
 }
 
+namespace
+{
+// Intersect the times during a move when one coordinate is strictly between the two bounds.
+// Touching a tile's edge or a single corner is allowed, just as it is in Level::blocked.
+bool crossesInterval(float start, float delta, float low, float high, float &enter, float &leave)
+{
+    if (delta == 0)
+        return start > low && start < high;
+    float a = (low - start) / delta, b = (high - start) / delta;
+    enter = std::max(enter, std::min(a, b));
+    leave = std::min(leave, std::max(a, b));
+    return enter < leave;
+}
+} // namespace
+
 bool Level::clearPath(const Rect &from, Point to) const
 {
-    float dx = to.x - from.x, dy = to.y - from.y;
-    int steps = (int)std::ceil(std::hypot(dx, dy) / (CELL / 2.0f));
-    for (int i = 1; i <= steps; i++)
+    if (blocked(from) || blocked({to.x, to.y, from.w, from.h}))
+        return false;
+    int col0 = (int)std::floor(std::min(from.x, to.x) / CELL);
+    int col1 = (int)std::ceil((std::max(from.x, to.x) + from.w) / CELL) - 1;
+    int row0 = (int)std::floor(std::min(from.y, to.y) / CELL);
+    int row1 = (int)std::ceil((std::max(from.y, to.y) + from.h) / CELL) - 1;
+    for (int row = row0; row <= row1; row++)
     {
-        float t = (float)i / (float)steps;
-        if (blocked({from.x + dx * t, from.y + dy * t, from.w, from.h}))
-            return false;
+        for (int col = col0; col <= col1; col++)
+        {
+            if (!wall(col, row))
+                continue;
+            // Expand the tile by the body's size and sweep its top-left corner across it.
+            // Sampling a few positions could miss a diagonal that just clips a wall.
+            float enter = 0, leave = 1;
+            if (crossesInterval(from.x, to.x - from.x, col * CELL - from.w, (col + 1) * CELL, enter, leave) &&
+                crossesInterval(from.y, to.y - from.y, row * CELL - from.h, (row + 1) * CELL, enter, leave))
+                return false;
+        }
     }
     return true;
 }

@@ -63,6 +63,7 @@ struct Level
 {
     std::string id;   // the file name without ".tmx": what a door's "destination" names
     std::string name; // shown when the level starts
+    std::string hint; // optional short tip under the level name
     int cols = 0, rows = 0;
     int coins = 10; // coins to collect before the doors open
 

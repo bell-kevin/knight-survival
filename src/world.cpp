@@ -115,6 +115,31 @@ void World::addEnemy(int kind, Point middle)
     enemies.push_back({{middle.x - type.size / 2, middle.y - type.size / 2, type.size, type.size}, kind, type.health, 0});
 }
 
+void World::callScouts(Rect captain)
+{
+    const float size = enemyType(SCOUT).size;
+    Rect from{captain.x + (captain.w - size) / 2, captain.y + (captain.h - size) / 2, size, size};
+    // First try the captain's flanks. Near a wall, the scouts can come from another side.
+    const Point offsets[] = {{-64, 0}, {64, 0}, {0, -64}, {0, 64}, {-48, -48}, {48, 48}, {-48, 48}, {48, -48}};
+    int called = 0;
+    for (Point offset : offsets)
+    {
+        if (called == 2 || (int)enemies.size() >= MAX_ENEMIES)
+            break;
+        Rect spot{from.x + offset.x, from.y + offset.y, size, size};
+        Point middle{spot.x + size / 2, spot.y + size / 2};
+        if (!level().clearPath(from, {spot.x, spot.y}))
+            continue;
+        bool nearPlayer = std::any_of(players.begin(), players.end(), [&](const Player &p) {
+            return p.rect.x >= 0 && std::hypot(p.rect.x + PLAYER_SIZE / 2 - middle.x, p.rect.y + PLAYER_SIZE / 2 - middle.y) < 96;
+        });
+        if (nearPlayer || std::any_of(enemies.begin(), enemies.end(), [&](const Enemy &e) { return checkCollision(e.rect, spot); }))
+            continue;
+        addEnemy(SCOUT, middle);
+        called++;
+    }
+}
+
 void World::seed(const Snapshot &s)
 {
     score = s.score;
@@ -143,7 +168,7 @@ void World::seed(const Snapshot &s)
         int kind = e.kind >= 0 && e.kind < ENEMY_KINDS ? e.kind : RED_KNIGHT;
         const EnemyType &type = enemyType(kind);
         int health = e.health > 0 ? std::min(e.health, type.health) : type.health;
-        enemies.push_back({{e.x, e.y, type.size, type.size}, kind, health, 0});
+        enemies.push_back({{e.x, e.y, type.size, type.size}, kind, health, 0, e.charge});
     }
     bullets.clear();
     for (auto &b : s.bullets)
@@ -247,6 +272,8 @@ void World::step(float dt)
             score += enemyType(e->kind).points;
             enemies.erase(e);
         }
+        else if (e->kind == CAPTAIN && e->health == enemyType(CAPTAIN).health / 2)
+            callScouts(e->rect); // health only goes down, so each captain gets one call
     }
 
     // A player who touches a coin gets a point. Every 5 points brings a bad guy, and enough coins
@@ -316,6 +343,53 @@ void World::step(float dt)
     }
 }
 
+// Stay still while aiming and recovering. Once moving, keep the original heading up to the
+// first wall, even if the target dodges, dies, or a different player becomes the host.
+void World::advanceCharge(Enemy &lancer, float dt)
+{
+    LancerCharge &charge = lancer.charge;
+    while (dt > 0 && charge.phase != ChargePhase::Ready)
+    {
+        float elapsed = std::min(dt, charge.remaining);
+        dt -= elapsed;
+        charge.remaining -= elapsed;
+        if (charge.phase == ChargePhase::Dash)
+        {
+            // Walk the segment in small steps so a long frame can't jump a wall or slide along it.
+            float distance = LANCER_DASH_SPEED * elapsed;
+            int steps = std::max(1, (int)std::ceil(distance / (CELL / 4.0f)));
+            for (int i = 0; i < steps; i++)
+            {
+                Rect next = lancer.rect;
+                next.x += charge.direction.x * distance / steps;
+                next.y += charge.direction.y * distance / steps;
+                if (!level().clearPath(lancer.rect, {next.x, next.y}))
+                {
+                    charge.remaining = 0;
+                    break;
+                }
+                lancer.rect = next;
+            }
+        }
+        if (charge.remaining > 0)
+            return;
+        switch (charge.phase)
+        {
+        case ChargePhase::Windup:
+            charge.phase = ChargePhase::Dash;
+            charge.remaining = LANCER_DASH_TIME;
+            break;
+        case ChargePhase::Dash:
+            charge.phase = ChargePhase::Recovery;
+            charge.remaining = LANCER_RECOVERY;
+            break;
+        default:
+            charge = {};
+            break;
+        }
+    }
+}
+
 // Bad guys walk toward the nearest player who's alive, each at its own speed: straight at them
 // when nothing is in the way, and otherwise along the shortest way around the walls.
 void World::moveEnemies(float dt)
@@ -333,6 +407,11 @@ void World::moveEnemies(float dt)
 
     for (auto &enemy : enemies)
     {
+        if (enemy.kind == LANCER && enemy.charge.phase != ChargePhase::Ready)
+        {
+            advanceCharge(enemy, dt);
+            continue;
+        }
         const EnemyType &type = enemyType(enemy.kind);
         Rect &body = enemy.rect;
         float half = type.size / 2, middleX = body.x + half, middleY = body.y + half;
@@ -351,7 +430,13 @@ void World::moveEnemies(float dt)
         if (!target || best <= 0)
             continue;
         Point goal{target->x + PLAYER_SIZE / 2 - half, target->y + PLAYER_SIZE / 2 - half}; // middle on middle
-        if (!map.clearPath(body, goal))
+        bool straight = map.clearPath(body, goal);
+        if (enemy.kind == LANCER && straight && best >= 72 && best <= 224)
+        {
+            enemy.charge = {ChargePhase::Windup, LANCER_WINDUP, {(goal.x - body.x) / best, (goal.y - body.y) / best}};
+            continue;
+        }
+        if (!straight)
         {
             // The way round is worked out for a knight-sized body with the same middle. A bigger one
             // fits too, since every way through a map is at least 2 cells (64 pixels) wide.
@@ -388,7 +473,7 @@ Snapshot World::snapshot(int hostId) const
     for (auto &c : coins)
         s.coins.push_back({c.x, c.y});
     for (auto &e : enemies)
-        s.enemies.push_back({e.rect.x, e.rect.y, e.kind, e.health, e.hurt > 0});
+        s.enemies.push_back({e.rect.x, e.rect.y, e.kind, e.health, e.hurt > 0, e.charge});
     for (auto &b : bullets)
         s.bullets.push_back({b.rect.x, b.rect.y, b.vx, b.vy});
     return s;
@@ -485,6 +570,16 @@ std::string encodeSnapshot(const Snapshot &s)
         add(msg, b.vx);
         add(msg, b.vy);
     }
+    for (const EnemyState &e : s.enemies)
+    {
+        if (e.kind == LANCER)
+        {
+            add(msg, (int)e.charge.phase);
+            add(msg, e.charge.remaining * 1000);
+            add(msg, e.charge.direction.x * 1000);
+            add(msg, e.charge.direction.y * 1000);
+        }
+    }
     return msg;
 }
 
@@ -541,6 +636,30 @@ bool decodeSnapshot(const std::string &line, Snapshot &out)
         if (!in.number(b.x) || !in.number(b.y) || !in.number(b.vx) || !in.number(b.vy))
             return false;
         s.bullets.push_back(b);
+    }
+
+    for (EnemyState &e : s.enemies)
+    {
+        if (e.kind != LANCER)
+            continue;
+        int phase, millis;
+        Point direction;
+        if (!in.count(phase, (int)ChargePhase::Recovery) || !in.count(millis, 1000) ||
+            !in.number(direction.x) || !in.number(direction.y))
+            return false;
+        float length = std::hypot(direction.x, direction.y);
+        if (phase == (int)ChargePhase::Ready)
+        {
+            if (millis != 0 || length != 0)
+                return false;
+        }
+        else
+        {
+            // Rounding a unit vector to thousandths changes its length by less than one.
+            if (std::fabs(length - 1000) > 1)
+                return false;
+            e.charge = {(ChargePhase)phase, millis / 1000.0f, {direction.x / length, direction.y / length}};
+        }
     }
 
     out = std::move(s);

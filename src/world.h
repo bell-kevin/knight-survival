@@ -39,12 +39,27 @@ struct BulletState
     float x, y, vx, vy;
 };
 
+enum class ChargePhase { Ready, Windup, Dash, Recovery };
+
+const float LANCER_WINDUP = 0.65f;
+const float LANCER_DASH_TIME = 0.45f;
+const float LANCER_DASH_SPEED = 480.0f;
+const float LANCER_RECOVERY = 0.85f;
+
+struct LancerCharge
+{
+    ChargePhase phase = ChargePhase::Ready;
+    float remaining = 0;   // seconds until the next phase
+    Point direction{0, 0}; // locked when the lancer takes aim
+};
+
 struct EnemyState
 {
     float x, y;            // top-left corner (its size depends on its kind)
     int kind = RED_KNIGHT; // see enemies.h
     int health = 0;        // hits it can still take (0 when seeding a world: all of its kind's)
     bool hurt = false;     // a bullet just hit it
+    LancerCharge charge{};
 };
 
 // Everything a client needs to draw a frame, and everything a new host needs to take over.
@@ -66,6 +81,7 @@ struct Snapshot
 // The whole world as one line of text, like the original server sent:
 // "W <epoch> <generation> <hostId> <score> <level> <map> <coinsLeft>
 //    <n> id x y ... <n> x y ... <n> x y kind health hurt ... <n> x y vx vy ..."
+// Followed by phase, milliseconds left and direction (in thousandths) for each lancer in order.
 std::string encodeSnapshot(const Snapshot &s);
 // Reads a line made by encodeSnapshot. Returns false (and leaves `out` alone) on bad input.
 bool decodeSnapshot(const std::string &line, Snapshot &out);
@@ -108,10 +124,13 @@ private:
         int kind;
         int health; // hits it can still take
         float hurt; // seconds it still flashes for
+        LancerCharge charge{};
     };
 
     void startLevel(int number, int map); // a fresh level: new coins, no bad guys yet
     void addEnemy(int kind, Point middle);
+    void callScouts(Rect captain);
+    void advanceCharge(Enemy &lancer, float dt);
     void moveEnemies(float dt);
     bool anyoneAlive() const;
     Point randomCoinSpot();
