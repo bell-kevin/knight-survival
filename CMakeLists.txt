@@ -52,7 +52,7 @@ if(EMSCRIPTEN)
     set(WEB_DIR ${CMAKE_SOURCE_DIR}/web)
     set(ASSETS ${CMAKE_SOURCE_DIR}/assets)
 
-    add_executable(knight-survival src/main.cpp src/session_web.cpp)
+    add_executable(knight-survival src/main.cpp src/character_picker.cpp src/character_art.cpp src/session_web.cpp)
     target_link_libraries(knight-survival PRIVATE world)
     target_compile_options(knight-survival PRIVATE ${WARNINGS} -sUSE_SDL=2)
     set_target_properties(knight-survival PROPERTIES
@@ -92,7 +92,7 @@ else()
         set(SDL2_TARGET PkgConfig::SDL2)
     endif()
 
-    add_executable(knight-survival src/main.cpp src/session_native.cpp)
+    add_executable(knight-survival src/main.cpp src/character_picker.cpp src/character_art.cpp src/session_native.cpp)
     target_link_libraries(knight-survival PRIVATE world ${SDL2_TARGET})
     target_compile_definitions(knight-survival PRIVATE ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")
     target_compile_options(knight-survival PRIVATE ${WARNINGS})

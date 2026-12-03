@@ -33,9 +33,9 @@ export async function screenshot(target, name) {
   if (SHOTS) await target.screenshot({path: `${SHOTS}/${name}.png`})
 }
 
-// Opens the game in a fresh browser profile and presses Play. `before` are functions to run in
-// the page before any of its own scripts (Playwright's addInitScript).
-export async function openPlayer(browser, name, room, contextOptions = {}, before = []) {
+// Opens the game in a fresh browser profile, picks the requested character and presses Play.
+// `before` are functions to run in the page before its own scripts (Playwright's addInitScript).
+export async function openPlayer(browser, name, room, {character, ...contextOptions} = {}, before = []) {
   const context = await browser.newContext({viewport: {width: 1000, height: 860}, ...contextOptions})
   for (const script of before) await context.addInitScript(script)
   const page = await context.newPage()
@@ -43,6 +43,7 @@ export async function openPlayer(browser, name, room, contextOptions = {}, befor
   page.on('pageerror', e => log(`[${name}] PAGE ERROR: ${e.message}`))
   await page.goto(`${SITE}#room=${room}`)
   await page.waitForFunction(() => !document.getElementById('play').disabled, null, {timeout: 30000})
+  if (character !== undefined) await page.selectOption('#character', String(character))
   await page.click('#play')
   return {name, page, context}
 }

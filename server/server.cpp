@@ -2,7 +2,8 @@
 //
 // It runs the shared World (src/world.cpp) and talks to every client over TCP port 9000,
 // one line of text per message:
-//   client -> server: "x y" (my position) or "B x y vx vy" (I fired)
+//   client -> server: "x y character" (my position and look), "B x y vx vy" (I fired),
+//                     or "F epoch" (I entered the finale code in this world)
 //   server -> client: "ID n" (your player id), then 60 times a second "W ..." (the whole world)
 //
 // (The web version doesn't need this: there, one of the players' browsers runs the World.)
@@ -15,7 +16,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstdio>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -125,7 +125,6 @@ int main()
                 continue;
             }
 
-            // Each line is "x y" (my position) or "B x y vx vy" (I fired)
             std::string &pending = clients[i].pending;
             pending.append(buf, (size_t)n);
             size_t end;
@@ -133,11 +132,7 @@ int main()
             {
                 std::string line = pending.substr(0, end);
                 pending.erase(0, end + 1);
-                float x, y, vx, vy;
-                if (std::sscanf(line.c_str(), "B %f %f %f %f", &x, &y, &vx, &vy) == 4)
-                    world.addBullet(x, y, vx, vy);
-                else if (std::sscanf(line.c_str(), "%f %f", &x, &y) == 2)
-                    world.setPlayerPosition(clients[i].id, x, y);
+                world.applyPlayerMessage(clients[i].id, line);
             }
             if (pending.size() > 4096)
                 pending.clear(); // nobody sends lines that long

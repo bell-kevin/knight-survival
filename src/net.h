@@ -19,13 +19,13 @@ inline int netConnect(const char *ip)
     return sock;
 }
 
-// Sends our position as one line, like "412.5 300.0". Never waits.
-inline void netSendPosition(int sock, float x, float y)
+// Sends our position and character as one line, like "412.5 300.0 2". Never waits.
+inline void netSendPosition(int sock, float x, float y, int character)
 {
     if (sock < 0)
         return;
     char msg[64];
-    int len = std::snprintf(msg, sizeof(msg), "%.1f %.1f\n", x, y);
+    int len = std::snprintf(msg, sizeof(msg), "%.1f %.1f %d\n", x, y, character);
     send(sock, msg, len, MSG_DONTWAIT | MSG_NOSIGNAL);
 }
 

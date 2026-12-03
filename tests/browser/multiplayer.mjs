@@ -13,13 +13,20 @@ await sleep(1500)
 const first = await state(A)
 check(first.role === 'host' && first.players === 1, 'A starts out hosting its own world')
 
-const B = await openPlayer(browser, 'B', room)
+const B = await openPlayer(browser, 'B', room, {character: 3})
 check(await waitFor('A and B share one world', () => together([A, B])), 'A and B end up in one world')
-const C = await openPlayer(browser, 'C', room)
+const C = await openPlayer(browser, 'C', room, {character: 9})
 check(await waitFor('A, B and C share one world', () => together([A, B, C])), 'three players end up in one world')
 let all = await states([A, B, C])
 const epoch = all[0].epoch
 check(all[0].role === 'host', 'the oldest world (A) won')
+const bId = all[1].myId, cId = all[2].myId
+const hasPicks = s => {
+  const choices = new Map(s.characters)
+  return choices.get(bId) === 3 && choices.get(cId) === 9
+}
+check(await waitFor('everyone sees B and C in character', async () => (await states([A, B, C])).every(hasPicks), 5000),
+  'guests can join as different characters')
 
 // B walks diagonally toward the middle of the level for a second; everybody should see it
 await B.page.click('#canvas', {position: {x: 5, y: 5}})
@@ -41,6 +48,7 @@ await A.context.close()
 check(await waitFor('B and C carry on without A', () => together([B, C]), 30000), 'host hand-over after the host left')
 all = await states([B, C])
 check(all.every(x => x.epoch === epoch), 'the world survived the hand-over')
+check(all.every(hasPicks), 'the new host kept both character choices')
 
 // A hidden tab: the browser stops the game loop (but keeps the connection), like pauseMainLoop()
 const newHost = all[0].role === 'host' ? B : C
@@ -76,6 +84,19 @@ check(await waitFor('the frozen host is replaced', async () => (await state(gues
 await cdp.send('Debugger.resume')
 check(await waitFor('together after unfreezing', () => together([B, C]), 30000), 'the unfrozen player rejoins')
 check((await states([B, C])).every(x => x.epoch === epoch), 'still the same world at the end')
+
+// The code goes through the active guest's keyboard; the host advances the shared campaign.
+const codePlayer = (await state(B)).role === 'guest' ? B : C
+await codePlayer.page.focus('#canvas')
+if ((await state(codePlayer)).me[0] < 0) {
+  await sleep(1000)
+  await codePlayer.page.keyboard.press('Space')
+  await waitFor('code player has respawned', async () => (await state(codePlayer)).me[0] >= 0, 3000)
+}
+for (const key of ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight'])
+  await codePlayer.page.keyboard.press(key)
+check(await waitFor('host and guest reach the finale', async () => (await states([B, C])).every(s => s.level === 15 && s.map === 14), 5000),
+  'a guest entering the level-one code advances both players to level 15')
 
 await browser.close()
 finish()

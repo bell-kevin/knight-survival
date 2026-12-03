@@ -2,8 +2,10 @@
 //
 // Copyright (C) 2026 Kevin Bell. SPDX-License-Identifier: GPL-3.0-or-later
 #include "world.h"
+#include "characters.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -150,7 +152,7 @@ void World::seed(const Snapshot &s)
     for (auto &p : s.players)
     {
         if (p.id > 0 && !hasPlayer(p.id) && (int)players.size() < MAX_PLAYERS)
-            players.push_back({p.id, {p.x, p.y, PLAYER_SIZE, PLAYER_SIZE}});
+            players.push_back({p.id, {p.x, p.y, PLAYER_SIZE, PLAYER_SIZE}, validCharacter(p.character) ? p.character : 0});
     }
     coins.clear();
     for (auto &c : s.coins)
@@ -214,6 +216,28 @@ void World::setPlayerPosition(int id, float x, float y)
             p.rect.x = std::clamp(x, 0.0f, W - PLAYER_SIZE);
             p.rect.y = std::clamp(y, 0.0f, H - PLAYER_SIZE);
         }
+    }
+}
+
+void World::setCharacter(int id, int character)
+{
+    if (!validCharacter(character))
+        return;
+    for (auto &p : players)
+        if (p.id == id)
+            p.character = character;
+}
+
+void World::requestFinalLevel(int id)
+{
+    int last = (int)levels_->levels.size() - 1;
+    if (levelNumber != 1 || mapIndex != 0 || last == 0)
+        return;
+    auto alive = [id](const Player &p) { return p.id == id && p.rect.x >= 0; };
+    if (std::any_of(players.begin(), players.end(), alive))
+    {
+        startLevel(last + 1, last);
+        spawnStartingEnemies();
     }
 }
 
@@ -328,18 +352,20 @@ void World::step(float dt)
         bullets.clear();
     }
     else if (!started)
+        spawnStartingEnemies();
+}
+
+void World::spawnStartingEnemies()
+{
+    started = true;
+    for (const EnemySpot &e : level().enemyStarts)
+        addEnemy(e.kind, {e.x, e.y});
+    // Every time round all the maps brings one more.
+    int extra = (levelNumber - 1) / (int)levels_->levels.size();
+    for (int i = 0; i < extra; i++)
     {
-        // Somebody is here, so the level begins and its bad guys come out. Every time round all
-        // the maps brings one more.
-        started = true;
-        for (const EnemySpot &e : level().enemyStarts)
-            addEnemy(e.kind, {e.x, e.y});
-        int extra = (levelNumber - 1) / (int)levels_->levels.size();
-        for (int i = 0; i < extra; i++)
-        {
-            EnemySpot e = randomEnemySpot();
-            addEnemy(e.kind, {e.x, e.y});
-        }
+        EnemySpot e = randomEnemySpot();
+        addEnemy(e.kind, {e.x, e.y});
     }
 }
 
@@ -469,7 +495,7 @@ Snapshot World::snapshot(int hostId) const
     s.map = mapIndex;
     s.coinsLeft = coinsLeft;
     for (auto &p : players)
-        s.players.push_back({p.id, p.rect.x, p.rect.y});
+        s.players.push_back({p.id, p.rect.x, p.rect.y, p.character});
     for (auto &c : coins)
         s.coins.push_back({c.x, c.y});
     for (auto &e : enemies)
@@ -498,6 +524,13 @@ struct Reader
 {
     const char *p;
 
+    bool end()
+    {
+        while (std::isspace((unsigned char)*p))
+            ++p;
+        return *p == '\0';
+    }
+
     bool number(double &out)
     {
         char *end = nullptr;
@@ -525,6 +558,35 @@ struct Reader
     }
 };
 } // namespace
+
+// Both network transports associate the sender with an existing player before calling here.
+void World::applyPlayerMessage(int id, const std::string &message)
+{
+    if (message.empty() || !hasPlayer(id))
+        return;
+    Reader in{message.c_str()};
+    float x, y, vx, vy;
+    if (message.starts_with("F "))
+    {
+        ++in.p;
+        double epoch;
+        if (in.number(epoch) && in.end() && epoch == epoch_)
+            requestFinalLevel(id);
+    }
+    else if (message.starts_with("B "))
+    {
+        ++in.p;
+        if (in.number(x) && in.number(y) && in.number(vx) && in.number(vy))
+            addBullet(x, y, vx, vy);
+    }
+    else if (in.number(x) && in.number(y))
+    {
+        setPlayerPosition(id, x, y);
+        int character;
+        if (in.count(character, CHARACTER_COUNT - 1) && in.end())
+            setCharacter(id, character);
+    }
+}
 
 std::string encodeSnapshot(const Snapshot &s)
 {
@@ -580,6 +642,9 @@ std::string encodeSnapshot(const Snapshot &s)
             add(msg, e.charge.direction.y * 1000);
         }
     }
+    msg += " C";
+    for (const auto &p : s.players)
+        add(msg, p.character);
     return msg;
 }
 
@@ -662,6 +727,17 @@ bool decodeSnapshot(const std::string &line, Snapshot &out)
         }
     }
 
+    // A snapshot from before character selection ends after the lancer states.
+    if (!in.end())
+    {
+        if (*in.p++ != 'C')
+            return false;
+        for (auto &p : s.players)
+            if (!in.count(p.character, CHARACTER_COUNT - 1))
+                return false;
+        if (!in.end())
+            return false;
+    }
     out = std::move(s);
     return true;
 }

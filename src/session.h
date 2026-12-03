@@ -19,6 +19,8 @@ public:
     virtual void update(float dt) = 0;               // call once per frame
     virtual void sendPosition(float x, float y) = 0; // where we are (x < 0 means dead)
     virtual void sendBullet(float x, float y, float vx, float vy) = 0;
+    virtual void setCharacter(int character) = 0;
+    virtual void requestFinalLevel() = 0;
 
     virtual const Snapshot &world() const = 0; // the latest state of the world we know of
     virtual float worldAge() const = 0;        // seconds since that state was current

@@ -23,7 +23,8 @@
 // networks joins as soon as a way through opens up.
 //
 // Messages are text, like the original protocol:
-//   guest -> host:  "x y" (my position), "B x y vx vy" (I fired), "H <epoch> <id>" (hello)
+//   guest -> host:  "x y character", "B x y vx vy" (I fired), "H <epoch> <id>" (hello),
+//                   "F <epoch>" (I entered the finale code)
 //   host -> guest:  "ID n" (your player id), "FULL" (no room for you), "W ..." (the world)
 //
 // Copyright (C) 2026 Kevin Bell. SPDX-License-Identifier: GPL-3.0-or-later
@@ -40,6 +41,7 @@
 #include <string>
 #include <vector>
 
+#include "characters.h"
 #include "session.h"
 
 // ---- The bridge to web/net.js: the only places this game touches JavaScript ----------------
@@ -152,7 +154,7 @@ public:
         {
             sendTimer = 0;
             char msg[64];
-            std::snprintf(msg, sizeof(msg), "%.1f %.1f", myX, myY);
+            std::snprintf(msg, sizeof(msg), "%.1f %.1f %d", myX, myY, myCharacter);
             send(hostPeer, msg);
         }
     }
@@ -178,6 +180,23 @@ public:
             std::snprintf(msg, sizeof(msg), "B %.1f %.1f %.1f %.1f", x, y, vx, vy);
             send(hostPeer, msg);
         }
+    }
+
+    void setCharacter(int character) override
+    {
+        if (!validCharacter(character))
+            return;
+        myCharacter = character;
+        if (hosting())
+            world_->setCharacter(myPid, character);
+    }
+
+    void requestFinalLevel() override
+    {
+        if (hosting())
+            world_->requestFinalLevel(myPid);
+        else if (myPid > 0 && !full && !hostPeer.empty() && snap.level == 1 && snap.map == 0)
+            send(hostPeer, "F " + std::to_string((long long)snap.epoch));
     }
 
     const Snapshot &world() const override { return snap; }
@@ -219,6 +238,10 @@ public:
                        std::to_string(e.kind) + "," + std::to_string(e.health) + "," + std::to_string((int)enemyType(e.kind).size) + "]";
         }
         enemies += "]";
+        std::string characters = "[";
+        for (const auto &p : snap.players)
+            characters += (characters.size() > 1 ? ",[" : "[") + std::to_string(p.id) + "," + std::to_string(p.character) + "]";
+        characters += "]";
         int alive = (int)std::count_if(snap.players.begin(), snap.players.end(), [](const PlayerState &p) { return p.x >= 0; });
         char head[512];
         std::snprintf(head, sizeof(head),
@@ -251,7 +274,8 @@ public:
             doors += std::to_string((int)d.area.x) + "," + std::to_string((int)d.area.y) + "," + std::to_string((int)d.area.w) +
                      "," + std::to_string((int)d.area.h) + "]";
         }
-        return std::string(head) + "\"status\":\"" + said + "\",\"coins\":" + points(snap.coins) + ",\"enemies\":" + enemies +
+        return std::string(head) + "\"status\":\"" + said + "\",\"characters\":" + characters +
+               ",\"coins\":" + points(snap.coins) + ",\"enemies\":" + enemies +
                ",\"walls\":" + walls + "],\"doors\":" + doors + "]}";
     }
 
@@ -329,21 +353,14 @@ private:
         auto guest = guests.find(peer);
         if (guest == guests.end())
         {
+            if (msg.starts_with("F "))
+                return; // a finale request must come from an already admitted player
             welcome(peer, 0, 0); // they said hello to a previous host, or were away a long time
             guest = guests.find(peer);
             if (guest == guests.end())
                 return; // no room for them
         }
-        float a, b, c, d;
-        if (msg[0] == 'B')
-        {
-            if (std::sscanf(msg.c_str(), "B %f %f %f %f", &a, &b, &c, &d) == 4)
-                world_->addBullet(a, b, c, d);
-        }
-        else if (std::sscanf(msg.c_str(), "%f %f", &a, &b) == 2)
-        {
-            world_->setPlayerPosition(guest->second, a, b);
-        }
+        world_->applyPlayerMessage(guest->second, msg);
     }
 
     Rank myRank() const { return {world_->epoch(), generation, myPid, takeString(js_self_id())}; }
@@ -521,6 +538,7 @@ private:
         full = false;
         if (myPid == 0 || !world_->hasPlayer(myPid))
             myPid = world_->addPlayer();
+        world_->setCharacter(myPid, myCharacter);
         double deadline = nowMs() + RECLAIM_TIMEOUT_MS;
         for (auto &p : snap.players)
         {
@@ -552,6 +570,7 @@ private:
     Snapshot snap;               // the world as we last saw it
     double snapTime = 0;
     int myPid = 0;
+    int myCharacter = 0;
     float myX = DEAD, myY = DEAD;
     float sendTimer = 0;
     int shots = 0; // how many times we fired (for the tests)
