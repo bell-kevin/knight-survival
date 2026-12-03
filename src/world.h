@@ -32,6 +32,7 @@ struct PlayerState
 {
     int id;
     float x, y;
+    int character = 0;
 };
 
 struct BulletState
@@ -81,7 +82,7 @@ struct Snapshot
 // The whole world as one line of text, like the original server sent:
 // "W <epoch> <generation> <hostId> <score> <level> <map> <coinsLeft>
 //    <n> id x y ... <n> x y ... <n> x y kind health hurt ... <n> x y vx vy ..."
-// Followed by phase, milliseconds left and direction (in thousandths) for each lancer in order.
+// Followed by each lancer's charge state, then "C" and one character per player, in order.
 std::string encodeSnapshot(const Snapshot &s);
 // Reads a line made by encodeSnapshot. Returns false (and leaves `out` alone) on bad input.
 bool decodeSnapshot(const std::string &line, Snapshot &out);
@@ -100,6 +101,9 @@ public:
     bool hasPlayer(int id) const;
     int playerCount() const { return (int)players.size(); }
     void setPlayerPosition(int id, float x, float y);
+    void setCharacter(int id, int character);
+    void requestFinalLevel(int id);
+    void applyPlayerMessage(int id, const std::string &message);
     void addBullet(float x, float y, float vx, float vy);
 
     void step(float dt); // move everything forward by dt seconds
@@ -112,6 +116,7 @@ private:
     {
         int id;
         Rect rect;
+        int character = 0;
     };
     struct Bullet
     {
@@ -128,6 +133,7 @@ private:
     };
 
     void startLevel(int number, int map); // a fresh level: new coins, no bad guys yet
+    void spawnStartingEnemies();
     void addEnemy(int kind, Point middle);
     void callScouts(Rect captain);
     void advanceCharge(Enemy &lancer, float dt);

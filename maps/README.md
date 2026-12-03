@@ -22,6 +22,9 @@ level the first one comes round again, with one more bad guy each time.
 | 10 | [`level10.tmx`](level10.tmx): The Barracks, bunk rooms with two ways onto the assembly floor | 15 | a captain, red knights, scouts, champions |
 | 11 | [`level11.tmx`](level11.tmx): The Chain Bridge, staggered crossings around a central landing | 16 | a captain, lancers, scouts, red knights |
 | 12 | [`level12.tmx`](level12.tmx): The Crown Vault, an eight-sided gallery around a stone altar | 18 | the warlord, a captain, lancers, brutes, champions |
+| 13 | [The Scriptorium](level13.tmx), long shelves with staggered openings | 16 | scouts, champions, captains |
+| 14 | [The Bell Foundry](level14.tmx), two open kilns facing the casting floor | 18 | brutes, captains, lancers, champions, scouts |
+| 15 | [The Last Beacon](level15.tmx), a walled courtyard with side gates and a central exit | 20 | the warlord, captains, lancers, brutes, champions |
 
 ## Making a level
 

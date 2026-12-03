@@ -34,9 +34,11 @@
 #include <memory>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "character_picker.h"
 #include "font.h"
 #include "session.h"
 #include "world.h"
@@ -46,10 +48,6 @@ enum class GameState
     PLAYING,
     GAME_OVER
 };
-
-// The 8 ways a knight can face, in the order of the sprite files (clockwise from north)
-const char *const DIRECTIONS[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-const int SOUTH = 4;
 
 const float SPAWN_PROTECTION = 2.0f; // seconds a fresh knight blinks and can't be caught
 const float HIT_PROTECTION = 1.0f;   // ...and after a bad guy hits it, to get away
@@ -73,13 +71,6 @@ EM_JS(int, js_touch_first, (), { return window.KnightUI && KnightUI.touchFirst()
 EM_JS(int, js_covered, (), { return window.KnightUI && KnightUI.covered() ? 1 : 0; }); // the menu is over the game
 EM_JS(void, js_open_menu, (), { if (window.KnightUI) KnightUI.openMenu(); });
 #endif
-
-// Player colors: 1 is the White Knight, 2 the Blue Knight, and from 3 on the White Knight tinted
-const SDL_Color TINTS[MAX_PLAYERS + 1] = {
-    {255, 255, 255, 255}, {255, 255, 255, 255}, {255, 255, 255, 255},
-    {130, 235, 130, 255}, {255, 175, 80, 255}, {195, 140, 255, 255},
-    {100, 225, 255, 255}, {255, 140, 200, 255}, {245, 230, 100, 255},
-};
 
 // The red knight's armor becomes `body`, with optional `trim` on the shoulders and in the shadows.
 struct Armor
@@ -108,7 +99,7 @@ struct Knight
 struct Remote
 {
     float x, y;
-    int face;
+    int face, character;
 };
 
 // Where everything goes on the screen, in units (the field is 800 x 600 of them)
@@ -139,7 +130,8 @@ struct Game
 {
     SDL_Window *window = nullptr;
     SDL_Renderer *renderer = nullptr;
-    Knight white, blue;
+    CharacterSprites roster;
+    int character = 0;
     std::array<Knight, ENEMY_KINDS> enemies; // the bad guys, by kind
     std::map<std::string, SDL_Texture *> pictures; // the tile pictures, by file name (in assets/)
     SDL_Texture *wood = nullptr;                   // what a shut door is made of
@@ -178,6 +170,8 @@ struct Game
     Screen screen;
     bool touchControls = false;
     Stick move, fire;
+    std::string codeInput; // last eight direction presses during the first level
+    bool stickCentered = true;
     float fireCooldown = 0; // seconds until the fire stick shoots again
 };
 
@@ -326,6 +320,35 @@ Stick *stickAt(Game &g, SDL_FPoint p)
     return nullptr;
 }
 
+// Treat each key press or deliberate push of the move stick as one direction.
+void codeButton(Game &g, char direction)
+{
+    if (g.state != GameState::PLAYING || g.session->spectating() ||
+        g.session->world().level != 1 || g.session->world().map != 0)
+        return;
+    constexpr std::string_view pattern = "UUDDLRLR";
+    if (g.codeInput.size() == pattern.size())
+        g.codeInput.erase(0, 1);
+    g.codeInput += direction;
+    if (g.codeInput == pattern)
+    {
+        g.codeInput.clear();
+        g.session->requestFinalLevel();
+    }
+}
+
+char keyDirection(SDL_Keycode key)
+{
+    switch (key)
+    {
+    case SDLK_UP:    case SDLK_w: return 'U';
+    case SDLK_DOWN:  case SDLK_s: return 'D';
+    case SDLK_LEFT:  case SDLK_a: return 'L';
+    case SDLK_RIGHT: case SDLK_d: return 'R';
+    default: return 0;
+    }
+}
+
 void pushStick(Game &g, Stick &stick, SDL_FPoint p)
 {
     float r = g.screen.radius, dx = p.x - stick.base.x, dy = p.y - stick.base.y, d = std::hypot(dx, dy);
@@ -336,6 +359,16 @@ void pushStick(Game &g, Stick &stick, SDL_FPoint p)
     }
     stick.knob = {stick.base.x + dx, stick.base.y + dy};
     stick.travel = std::max(stick.travel, std::min(d, r) / r);
+    if (&stick == &g.move)
+    {
+        if (d <= r * 0.25f)
+            g.stickCentered = true;
+        if (g.stickCentered && d >= r * 0.65f)
+        {
+            codeButton(g, std::fabs(dx) > std::fabs(dy) ? (dx < 0 ? 'L' : 'R') : (dy < 0 ? 'U' : 'D'));
+            g.stickCentered = false;
+        }
+    }
 }
 
 void grabStick(Game &g, Stick &stick, SDL_FingerID finger, SDL_FPoint p)
@@ -343,6 +376,8 @@ void grabStick(Game &g, Stick &stick, SDL_FingerID finger, SDL_FPoint p)
     const Screen &s = g.screen;
     stick.held = true;
     stick.finger = finger;
+    if (&stick == &g.move)
+        g.stickCentered = true;
     stick.heldFor = 0;
     stick.travel = 0;
     stick.base = &stick == &g.move ? s.moveHome : s.fireHome;
@@ -361,6 +396,8 @@ void letGoOfEverything(Game &g)
 {
     g.move.held = g.fire.held = g.dragging = false;
     g.fireCooldown = 0;
+    g.codeInput.clear();
+    g.stickCentered = true;
 }
 
 void openMenu(Game &g)
@@ -372,7 +409,7 @@ void openMenu(Game &g)
 }
 
 // Helper: Load a BMP texture safely
-SDL_Texture *loadBMP(SDL_Renderer *renderer, const std::string &path, bool whiteIsClear = true)
+SDL_Texture *loadBMP(SDL_Renderer *renderer, const std::string &path)
 {
     SDL_Surface *tempSurface = SDL_LoadBMP(path.c_str());
     if (!tempSurface)
@@ -380,9 +417,6 @@ SDL_Texture *loadBMP(SDL_Renderer *renderer, const std::string &path, bool white
         SDL_Log("Failed to load BMP: %s", SDL_GetError());
         return nullptr;
     }
-    // The sprites are drawn on white. Make the white see-through so knights can overlap and be tinted.
-    if (whiteIsClear)
-        SDL_SetColorKey(tempSurface, SDL_TRUE, SDL_MapRGB(tempSurface->format, 255, 255, 255));
     SDL_Texture *texture = SDL_CreateTextureFromSurface(renderer, tempSurface);
     SDL_FreeSurface(tempSurface);
     return texture;
@@ -457,19 +491,6 @@ std::string findAssets()
     }
     return "assets/";
 #endif
-}
-
-SDL_Texture *knightTexture(Game &g, int id, int face)
-{
-    if (id == 2)
-        return g.blue.look[face];
-    SDL_Texture *texture = g.white.look[face];
-    if (texture)
-    {
-        SDL_Color tint = TINTS[std::clamp(id, 0, MAX_PLAYERS)];
-        SDL_SetTextureColorMod(texture, tint.r, tint.g, tint.b);
-    }
-    return texture;
 }
 
 void drawKnight(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_FRect &rect, SDL_Color fallback)
@@ -825,6 +846,15 @@ void handleEvents(Game &g)
             g.running = false;
         if (event.type == SDL_RENDER_TARGETS_RESET)
             g.mapDrawn = -1; // the graphics driver lost the map we drew: draw it again
+        if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+            letGoOfEverything(g);
+#ifdef __EMSCRIPTEN__
+        if (js_covered())
+        {
+            letGoOfEverything(g);
+            continue;
+        }
+#endif
 #ifndef __EMSCRIPTEN__
         if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)
             g.running = false;
@@ -834,6 +864,13 @@ void handleEvents(Game &g)
 #endif
         bool playing = g.state == GameState::PLAYING && !g.session->spectating();
         bool canRespawn = g.state == GameState::GAME_OVER && g.deadTime > RESPAWN_DELAY;
+        if (playing && event.type == SDL_KEYDOWN && !event.key.repeat)
+        {
+            if (char direction = keyDirection(event.key.keysym.sym))
+                codeButton(g, direction);
+            else
+                g.codeInput.clear();
+        }
 
         // SHOOTING LOGIC: Detect Left Mouse Click
         if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
@@ -1019,6 +1056,8 @@ void update(Game &g, float deltaTime)
         g.seenEpoch = world.epoch;
         g.seenLevel = world.level;
         g.seenMap = world.map;
+        g.codeInput.clear();
+        g.doorBanner = 0;
         if (g.state == GameState::PLAYING && !g.session->spectating())
             respawn(g, sameWorld);
     }
@@ -1077,7 +1116,7 @@ void update(Game &g, float deltaTime)
     {
         if (p.id == g.session->myId() || p.x < 0)
             continue;
-        Remote r{p.x, p.y, SOUTH};
+        Remote r{p.x, p.y, SOUTH, p.character};
         auto known = g.remotes.find(p.id);
         if (known != g.remotes.end())
         {
@@ -1098,6 +1137,7 @@ void update(Game &g, float deltaTime)
                     r.face = facing(dx, dy, r.face);
             }
         }
+        r.character = p.character;
         next[p.id] = r;
     }
     g.remotes = std::move(next);
@@ -1278,7 +1318,6 @@ void drawField(Game &g)
     SDL_Renderer *renderer = g.renderer;
     const Snapshot &world = g.session->world();
     const Level &level = builtInLevel(world.map);
-    int myId = g.session->myId();
     bool playing = g.state == GameState::PLAYING && !g.session->spectating();
 
     // The level: floor and walls, then its doors
@@ -1347,15 +1386,15 @@ void drawField(Game &g)
     for (auto &[id, r] : g.remotes)
     {
         SDL_FRect rect{r.x, r.y, PLAYER_SIZE, PLAYER_SIZE};
-        drawKnight(renderer, knightTexture(g, id, r.face), rect, {50, 150, 255, 255});
+        drawKnight(renderer, g.roster.looks[r.character][r.face], rect, {50, 150, 255, 255});
         drawLabel(renderer, "P" + std::to_string(id), rect);
     }
 
-    // Draw Player (White Knight), blinking while spawn protection lasts
+    // Draw our character, blinking while spawn protection lasts
     if (playing)
     {
         if (g.protection <= 0 || (int)(g.protection * 10) % 2 == 0)
-            drawKnight(renderer, knightTexture(g, myId, g.face), g.player, {50, 150, 255, 255});
+            drawKnight(renderer, g.roster.looks[g.character][g.face], g.player, {50, 150, 255, 255});
         if (!g.remotes.empty())
             drawLabel(renderer, "YOU", g.player);
     }
@@ -1620,11 +1659,10 @@ int main(int argc, char *argv[])
 
     // --- ASSET LOADING ---
     std::string assets = findAssets();
+    g.roster.load(g.renderer, assets);
     for (int d = 0; d < 8; d++)
     {
         std::string dir = DIRECTIONS[d];
-        g.white.look[d] = loadBMP(g.renderer, assets + "WhiteKnight/WhiteKnight_" + dir + ".bmp");
-        g.blue.look[d] = loadBMP(g.renderer, assets + "BlueKnight/BlueKnight_" + dir + ".bmp");
         for (int kind = 0; kind < ENEMY_KINDS; kind++)
             g.enemies[(size_t)kind].look[d] = loadEnemy(g.renderer, assets + "RedKnight/RedKnight_" + dir + ".bmp", ARMOR[kind]);
     }
@@ -1635,20 +1673,26 @@ int main(int argc, char *argv[])
         for (const TilePicture &picture : level.pictures)
         {
             if (!picture.file.empty() && !g.pictures.count(picture.file))
-                g.pictures[picture.file] = loadBMP(g.renderer, assets + picture.file, false);
+                g.pictures[picture.file] = loadBMP(g.renderer, assets + picture.file);
         }
     }
-    g.wood = loadBMP(g.renderer, assets + "Tiles/WoodTile.bmp", false);
+    g.wood = loadBMP(g.renderer, assets + "Tiles/WoodTile.bmp");
 
     std::srand(static_cast<unsigned int>(SDL_GetPerformanceCounter()));
 #ifdef __EMSCRIPTEN__
     g.touchControls = js_touch_first(); // a phone or tablet: thumb sticks from the start
     activeGame = &g;
 #endif
-    g.session = createSession(argc, argv);
-    SDL_FPoint start = safeSpot(g.session->world(), g.session->myId());
-    g.player.x = start.x;
-    g.player.y = start.y;
+    g.character = chooseCharacter(g.renderer, g.roster);
+    g.running = validCharacter(g.character);
+    if (g.running)
+    {
+        g.session = createSession(argc, argv);
+        g.session->setCharacter(g.character);
+        SDL_FPoint start = safeSpot(g.session->world(), g.session->myId());
+        g.player.x = start.x;
+        g.player.y = start.y;
+    }
     g.lastCounter = SDL_GetPerformanceCounter();
 
 #ifdef __EMSCRIPTEN__
@@ -1658,12 +1702,10 @@ int main(int argc, char *argv[])
         frame(g);
 
     g.session.reset();
-    std::vector<Knight *> knights = {&g.white, &g.blue};
+    g.roster.destroy();
     for (Knight &k : g.enemies)
-        knights.push_back(&k);
-    for (Knight *k : knights)
     {
-        for (SDL_Texture *t : k->look)
+        for (SDL_Texture *t : k.look)
         {
             if (t)
                 SDL_DestroyTexture(t);

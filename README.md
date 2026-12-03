@@ -14,9 +14,9 @@ guy takes some of your health, and when it's gone you're out until you jump back
 your health back when you do, and at the start of every level. If everybody is out, the world
 starts over at level 1.
 
-There are twelve levels. Beyond the Warlord's Hall, you cross the Jousting Lists, the Barracks
-and the Chain Bridge to reach the Crown Vault. Its door takes you back to the first level with
-one more bad guy on each map.
+There are fifteen levels. Beyond the Crown Vault, weave through the shelves of **The Scriptorium**,
+cross the casting floor in **The Bell Foundry**, and reach **The Last Beacon** through either side
+gate. The beacon's door takes you back to the first map with one more bad guy on each map.
 They are maps made with the free [Tiled](https://www.mapeditor.org/) editor, and you can
 [make your own](maps/README.md).
 
@@ -30,7 +30,7 @@ They are maps made with the free [Tiled](https://www.mapeditor.org/) editor, and
 | Bronze brute | Big and slow | 8 | 60 health | 60 |
 | Teal lancer | Stops to aim. Sidestep the arrows, then shoot while it recovers | 4 | 35 health | 40 |
 | Burgundy captain | Carries a flag and calls up to two scouts when its health reaches the mark on its bar | 8 | 35 health | 75 |
-| The warlord | Huge and crowned, guarding the Warlord's Hall and the Crown Vault | 25 | all of it | 250 |
+| The warlord | Huge and crowned, guarding the Warlord's Hall, the Crown Vault, and The Last Beacon | 25 | all of it | 250 |
 
 You have 100 health. A bad guy that touches you pushes you back, and you blink for a moment
 while nothing can hurt you again. The ones that take more than one shot carry a health bar, and
@@ -41,11 +41,32 @@ each kind is lives in [`src/enemies.h`](src/enemies.h).
 
 ## How to play
 
+Choose your character before you join a room or start solo. The browser lobby shows a portrait
+and the character's background as you browse. In the native game, use the arrow keys to pick a
+portrait and press Enter to play, or click a portrait and then Play.
+
+Play as the White Knight, beekeeper Bea Bell, or firefighter Rosa Vale. The roster also includes
+Tux from *SuperTux*, Konrad from *The Battle for Wesnoth*, and literary characters Dorothy Gale,
+Captain Nemo, and Sherlock Holmes. Robot Maria from *Metropolis* and Count Orlok
+from *Nosferatu* round out the cast. All ten use the same health, movement, and shots.
+
+![The ten playable characters in the native character picker](screenshotsGIFS/character-picker.png)
+
 |         | Keyboard and mouse        | Phone or tablet                  |
 | ------- | ------------------------- | -------------------------------- |
 | Move    | `WASD` or the arrow keys  | Left thumb stick (or drag your knight) |
 | Shoot   | Left click (aims at the pointer) | Right thumb stick: push it to aim and keep firing, tap it to hit the nearest bad guy (or tap the field) |
 | Respawn | Any key                   | Tap                              |
+
+<details>
+<summary>Level 1 shortcut to The Last Beacon</summary>
+
+While playing the first level, press **↑ ↑ ↓ ↓ ← → ← →**. WASD works too
+(**W W S S A D A D**). On touch screens, push the left thumb stick in those directions,
+releasing it or returning to the center after each push. The last input takes the whole team
+straight to level 15 with its score intact. You can try again immediately after a mistake.
+
+</details>
 
 **On a phone or tablet** the game gets the whole screen, with a thumb stick on each side; hold
 it sideways for the biggest view. The menu button has the invite link and the way back to the

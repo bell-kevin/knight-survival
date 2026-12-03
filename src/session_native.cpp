@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 
+#include "characters.h"
 #include "net.h"
 #include "session.h"
 
@@ -42,6 +43,8 @@ public:
     }
     void sendPosition(float x, float y) override { world_.setPlayerPosition(id, x, y); }
     void sendBullet(float x, float y, float vx, float vy) override { world_.addBullet(x, y, vx, vy); }
+    void setCharacter(int character) override { world_.setCharacter(id, character); }
+    void requestFinalLevel() override { world_.requestFinalLevel(id); }
 
     const Snapshot &world() const override { return snap; }
     float worldAge() const override { return 0; }
@@ -79,12 +82,25 @@ public:
     void sendPosition(float x, float y) override
     {
         if (!full)
-            netSendPosition(sock, x, y);
+            netSendPosition(sock, x, y, character);
     }
     void sendBullet(float x, float y, float vx, float vy) override
     {
         if (!full)
             netSendBullet(sock, x, y, vx, vy);
+    }
+    void setCharacter(int choice) override
+    {
+        if (validCharacter(choice))
+            character = choice;
+    }
+    void requestFinalLevel() override
+    {
+        if (id > 0 && !full && snap.level == 1 && snap.map == 0)
+        {
+            std::string line = "F " + std::to_string((long long)snap.epoch) + "\n";
+            send(sock, line.data(), line.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+        }
     }
 
     const Snapshot &world() const override { return snap; }
@@ -106,6 +122,7 @@ private:
     Snapshot snap;
     int id = 0;
     float age = 0;
+    int character = 0;
     bool full = false;
 };
 } // namespace

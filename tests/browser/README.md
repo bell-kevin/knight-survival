@@ -11,6 +11,8 @@ Nostr relays and WebRTC, the same way people play on the website. They check tha
 - collecting a level's coins opens its door, and walking through it takes the whole team to the
   next level (everybody starting on the new map's floor, not on top of each other), where the
   guest sees its scouts for what they are,
+- the lobby offers ten distinct portraits, players see one another's selections after a host
+  change, and entering the level-one code on the keyboard or left thumb stick takes the team to level 15,
 - touch controls work (drag your knight, tap to shoot),
 - on a phone held upright and sideways, the lobby fits on the screen, the game takes the whole
   screen (and follows when the phone turns), the thumb sticks walk and fire, also both at once,

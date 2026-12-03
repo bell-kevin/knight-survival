@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "world.h"
+#include "characters.h"
 
 static int failures = 0;
 
@@ -91,6 +92,65 @@ static bool isOpen(const Level &level, int spot)
 static Point at(int col, int row)
 {
     return {col * CELL + (2 * CELL - KNIGHT_SIZE) / 2, row * CELL + (2 * CELL - KNIGHT_SIZE) / 2};
+}
+
+static void charactersSurviveHandover()
+{
+    World world(100, 1, &OPEN);
+    int one = world.addPlayer(), two = world.addPlayer();
+    world.setCharacter(one, 2);
+    world.applyPlayerMessage(two, "120 224 9");
+    world.applyPlayerMessage(two, "128 224"); // a client using the old position format
+    world.setCharacter(two, CHARACTER_COUNT);
+    world.applyPlayerMessage(two, "128 224 -1");
+    Snapshot s, old;
+    CHECK(decodeSnapshot(encodeSnapshot(world.snapshot(one)), s));
+    CHECK(s.players.size() == 2 && s.players[0].character == 2 && s.players[1].character == 9);
+
+    World next(100, 2, &OPEN);
+    next.seed(s);
+    CHECK(encodeSnapshot(next.snapshot(one)) == encodeSnapshot(s));
+    next.removePlayer(one);
+    CHECK(next.addPlayer() == one && next.snapshot(two).players.back().character == 0);
+
+    std::string legacy = "W 100 0 1 0 1 0 10 2 1 -1000 -1000 2 128 224 0 0 0";
+    CHECK(decodeSnapshot(legacy, old) && old.players.size() == 2 && old.players[1].character == 0);
+    CHECK(!decodeSnapshot(legacy + " C 4", old));
+    CHECK(!decodeSnapshot(legacy + " C 2 " + std::to_string(CHARACTER_COUNT), old));
+    CHECK(!decodeSnapshot(legacy + " C 2 -1", old));
+    CHECK(old.players.size() == 2 && old.players[0].character == 0); // a broken extension leaves the snapshot intact
+}
+
+static void onlyALivingPlayerOnLevelOneCanSkip()
+{
+    const LevelSet &set = builtInLevels();
+    int last = (int)set.levels.size() - 1;
+    World world(100, 1, &set);
+    int alive = world.addPlayer(), dead = world.addPlayer();
+    Snapshot before = world.snapshot(0);
+    before.score = 37;
+    world.seed(before);
+    world.applyPlayerMessage(alive, "200 120 7");
+    world.applyPlayerMessage(alive, "B 200 120 100 0");
+    world.applyPlayerMessage(dead, "F 100");
+    world.applyPlayerMessage(999, "F 100");
+    world.applyPlayerMessage(alive, "F 99"); // a request for a different world
+    world.applyPlayerMessage(alive, "F 100 9");
+    CHECK(world.snapshot(0).level == 1 && world.snapshot(0).bullets.size() == 1);
+
+    world.applyPlayerMessage(alive, "F 100");
+    Snapshot jumped = world.snapshot(0);
+    CHECK(jumped.level == last + 1 && jumped.map == last && jumped.score == 37);
+    CHECK(jumped.players.size() == 2 && jumped.players[0].character == 7 && jumped.players[1].x == DEAD);
+    CHECK(jumped.bullets.empty() && jumped.coinsLeft == set.levels.back().coins);
+    CHECK(jumped.enemies.size() == set.levels.back().enemyStarts.size());
+    world.applyPlayerMessage(alive, "F 100"); // duplicate request
+    CHECK(encodeSnapshot(world.snapshot(0)) == encodeSnapshot(jumped));
+    jumped.level = last + 2; // visiting the first map on the next lap
+    jumped.map = 0;
+    world.seed(jumped);
+    world.requestFinalLevel(alive);
+    CHECK(world.snapshot(0).level == last + 2 && world.snapshot(0).map == 0);
 }
 
 static void snapshotRoundTrip()
@@ -846,13 +906,16 @@ static void builtInLevelsArePlayable()
     for (auto &problem : set.problems)
         std::printf("map problem: %s\n", problem.c_str());
     CHECK(set.problems.empty());
-    CHECK(set.levels.size() >= 12);
+    CHECK(set.levels.size() >= 15);
     for (const Level &level : set.levels)
     {
+        // Check all entrances from one starting spot. Separate wings could each look
+        // reachable when the loader searches from every entrance at once.
+        auto distance = level.distances({level.open.empty() ? -1 : level.open.front()});
         auto reachable = [&](Point middle, float size) { // a knight's spot there, and room for this one
             int spot = level.spotNear(middle.x - KNIGHT_SIZE / 2, middle.y - KNIGHT_SIZE / 2);
             Rect body{middle.x - size / 2, middle.y - size / 2, size, size};
-            return spot >= 0 && isOpen(level, spot) && !level.blocked(body);
+            return spot >= 0 && distance[(size_t)spot] >= 0 && !level.blocked(body);
         };
         bool ok = !level.playerSpawns.empty() && !level.doors.empty() && level.name != level.id;
         ok = ok && (int)level.coinCells.size() >= 4 * COIN_COUNT && level.coins > 0;
@@ -915,6 +978,8 @@ static void builtInLevelsArePlayable()
 
 int main()
 {
+    charactersSurviveHandover();
+    onlyALivingPlayerOnLevelOneCanSkip();
     snapshotRoundTrip();
     snapshotRejectsGarbage();
     coinsScoreAndBringEnemies();
