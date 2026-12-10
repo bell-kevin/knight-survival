@@ -3,7 +3,8 @@
 // It runs the shared World (src/world.cpp) and talks to every client over TCP port 9000,
 // one line of text per message:
 //   client -> server: "x y character" (my position and look), "B x y vx vy" (I fired),
-//                     or "F epoch" (I entered the finale code in this world)
+//                     "F epoch" (I entered the finale code in this world),
+//                     or "M epoch" (I entered the halfway code in this world)
 //   server -> client: "ID n" (your player id), then 60 times a second "W ..." (the whole world)
 //
 // (The web version doesn't need this: there, one of the players' browsers runs the World.)

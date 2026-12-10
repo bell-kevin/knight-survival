@@ -228,17 +228,29 @@ void World::setCharacter(int id, int character)
             p.character = character;
 }
 
-void World::requestFinalLevel(int id)
+// A level-one code: the whole team goes straight to another map, with its score. Only a living
+// player on level 1 can ask, so a request that arrives after the team has moved on does nothing.
+void World::skipFromLevelOne(int id, int map)
 {
-    int last = (int)levels_->levels.size() - 1;
-    if (levelNumber != 1 || mapIndex != 0 || last == 0)
+    if (levelNumber != 1 || mapIndex != 0 || map <= 0 || map >= (int)levels_->levels.size())
         return;
     auto alive = [id](const Player &p) { return p.id == id && p.rect.x >= 0; };
     if (std::any_of(players.begin(), players.end(), alive))
     {
-        startLevel(last + 1, last);
+        startLevel(map + 1, map);
         spawnStartingEnemies();
     }
+}
+
+void World::requestFinalLevel(int id)
+{
+    skipFromLevelOne(id, (int)levels_->levels.size() - 1);
+}
+
+// The middle map (with fifteen maps, level 8: seven before it and seven after)
+void World::requestHalfwayLevel(int id)
+{
+    skipFromLevelOne(id, (int)levels_->levels.size() / 2);
 }
 
 void World::addBullet(float x, float y, float vx, float vy)
@@ -566,12 +578,17 @@ void World::applyPlayerMessage(int id, const std::string &message)
         return;
     Reader in{message.c_str()};
     float x, y, vx, vy;
-    if (message.starts_with("F "))
+    if (message.starts_with("F ") || message.starts_with("M "))
     {
         ++in.p;
         double epoch;
         if (in.number(epoch) && in.end() && epoch == epoch_)
-            requestFinalLevel(id);
+        {
+            if (message[0] == 'F')
+                requestFinalLevel(id);
+            else
+                requestHalfwayLevel(id);
+        }
     }
     else if (message.starts_with("B "))
     {

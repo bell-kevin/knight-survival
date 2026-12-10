@@ -45,6 +45,7 @@ public:
     void sendBullet(float x, float y, float vx, float vy) override { world_.addBullet(x, y, vx, vy); }
     void setCharacter(int character) override { world_.setCharacter(id, character); }
     void requestFinalLevel() override { world_.requestFinalLevel(id); }
+    void requestHalfwayLevel() override { world_.requestHalfwayLevel(id); }
 
     const Snapshot &world() const override { return snap; }
     float worldAge() const override { return 0; }
@@ -94,14 +95,8 @@ public:
         if (validCharacter(choice))
             character = choice;
     }
-    void requestFinalLevel() override
-    {
-        if (id > 0 && !full && snap.level == 1 && snap.map == 0)
-        {
-            std::string line = "F " + std::to_string((long long)snap.epoch) + "\n";
-            send(sock, line.data(), line.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-        }
-    }
+    void requestFinalLevel() override { askServer("F"); }
+    void requestHalfwayLevel() override { askServer("M"); }
 
     const Snapshot &world() const override { return snap; }
     float worldAge() const override { return std::min(age, 0.1f); }
@@ -117,6 +112,16 @@ public:
     }
 
 private:
+    // A level-one code ("F" finale, "M" halfway) for this world: the server decides
+    void askServer(const std::string &code)
+    {
+        if (id > 0 && !full && snap.level == 1 && snap.map == 0)
+        {
+            std::string line = code + " " + std::to_string((long long)snap.epoch) + "\n";
+            send(sock, line.data(), line.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+        }
+    }
+
     int sock;
     std::string ip;
     Snapshot snap;

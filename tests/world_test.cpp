@@ -153,6 +153,48 @@ static void onlyALivingPlayerOnLevelOneCanSkip()
     CHECK(world.snapshot(0).level == last + 2 && world.snapshot(0).map == 0);
 }
 
+static void theHalfwayCodeGoesToTheMiddleMap()
+{
+    const LevelSet &set = builtInLevels();
+    int half = (int)set.levels.size() / 2; // fifteen maps: level 8, with seven before it and seven after
+    World world(100, 1, &set);
+    int alive = world.addPlayer(), dead = world.addPlayer();
+    Snapshot before = world.snapshot(0);
+    before.score = 37;
+    world.seed(before);
+    world.applyPlayerMessage(alive, "200 120 7");
+    world.applyPlayerMessage(dead, "M 100");
+    world.applyPlayerMessage(999, "M 100");
+    world.applyPlayerMessage(alive, "M 99"); // a request for a different world
+    world.applyPlayerMessage(alive, "M 100 9");
+    world.applyPlayerMessage(alive, "M");
+    CHECK(world.snapshot(0).level == 1 && world.snapshot(0).map == 0);
+
+    world.applyPlayerMessage(alive, "M 100");
+    Snapshot jumped = world.snapshot(0);
+    CHECK(jumped.level == half + 1 && jumped.map == half && jumped.score == 37);
+    CHECK(jumped.players.size() == 2 && jumped.players[0].character == 7 && jumped.players[1].x == DEAD);
+    CHECK(jumped.coinsLeft == set.levels[(size_t)half].coins);
+    CHECK(jumped.enemies.size() == set.levels[(size_t)half].enemyStarts.size());
+    world.applyPlayerMessage(alive, "M 100"); // no longer on level 1: neither code does anything
+    world.applyPlayerMessage(alive, "F 100");
+    CHECK(encodeSnapshot(world.snapshot(0)) == encodeSnapshot(jumped));
+
+    // With one map there is nowhere to go; with two, halfway is the last map
+    World single(100, 1, &OPEN);
+    int knight = single.addPlayer();
+    single.setPlayerPosition(knight, 200, 120);
+    single.requestHalfwayLevel(knight);
+    CHECK(single.snapshot(0).level == 1 && single.snapshot(0).map == 0);
+    LevelSet two = OPEN;
+    two.levels.push_back(openField());
+    World pair(100, 1, &two);
+    knight = pair.addPlayer();
+    pair.setPlayerPosition(knight, 200, 120);
+    pair.requestHalfwayLevel(knight);
+    CHECK(pair.snapshot(0).level == 2 && pair.snapshot(0).map == 1);
+}
+
 static void snapshotRoundTrip()
 {
     Snapshot s;
@@ -980,6 +1022,7 @@ int main()
 {
     charactersSurviveHandover();
     onlyALivingPlayerOnLevelOneCanSkip();
+    theHalfwayCodeGoesToTheMiddleMap();
     snapshotRoundTrip();
     snapshotRejectsGarbage();
     coinsScoreAndBringEnemies();
