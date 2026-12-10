@@ -24,7 +24,7 @@
 //
 // Messages are text, like the original protocol:
 //   guest -> host:  "x y character", "B x y vx vy" (I fired), "H <epoch> <id>" (hello),
-//                   "F <epoch>" (I entered the finale code)
+//                   "F <epoch>" (I entered the finale code), "M <epoch>" (the halfway code)
 //   host -> guest:  "ID n" (your player id), "FULL" (no room for you), "W ..." (the world)
 //
 // Copyright (C) 2026 Kevin Bell. SPDX-License-Identifier: GPL-3.0-or-later
@@ -195,8 +195,16 @@ public:
     {
         if (hosting())
             world_->requestFinalLevel(myPid);
-        else if (myPid > 0 && !full && !hostPeer.empty() && snap.level == 1 && snap.map == 0)
-            send(hostPeer, "F " + std::to_string((long long)snap.epoch));
+        else
+            askHost("F");
+    }
+
+    void requestHalfwayLevel() override
+    {
+        if (hosting())
+            world_->requestHalfwayLevel(myPid);
+        else
+            askHost("M");
     }
 
     const Snapshot &world() const override { return snap; }
@@ -282,6 +290,13 @@ public:
 private:
     bool hosting() const { return world_ != nullptr; }
 
+    // A level-one code ("F" finale, "M" halfway) entered by a guest: the host decides
+    void askHost(const std::string &code)
+    {
+        if (myPid > 0 && !full && !hostPeer.empty() && snap.level == 1 && snap.map == 0)
+            send(hostPeer, code + " " + std::to_string((long long)snap.epoch));
+    }
+
     void pumpEvents()
     {
         while (char *raw = js_poll())
@@ -353,8 +368,8 @@ private:
         auto guest = guests.find(peer);
         if (guest == guests.end())
         {
-            if (msg.starts_with("F "))
-                return; // a finale request must come from an already admitted player
+            if (msg.starts_with("F ") || msg.starts_with("M "))
+                return; // a level-one code must come from an already admitted player
             welcome(peer, 0, 0); // they said hello to a previous host, or were away a long time
             guest = guests.find(peer);
             if (guest == guests.end())

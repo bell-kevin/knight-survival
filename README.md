@@ -59,12 +59,15 @@ from *Nosferatu* round out the cast. All ten use the same health, movement, and 
 | Respawn | Any key                   | Tap                              |
 
 <details>
-<summary>Level 1 shortcut to The Last Beacon</summary>
+<summary>Level 1 shortcuts to The Last Beacon, or halfway there</summary>
 
 While playing the first level, press **↑ ↑ ↓ ↓ ← → ← →**. WASD works too
 (**W W S S A D A D**). On touch screens, push the left thumb stick in those directions,
 releasing it or returning to the center after each push. The last input takes the whole team
 straight to level 15 with its score intact. You can try again immediately after a mistake.
+
+To start halfway instead, press the code that's half as long: **← ← → →** (**A A D D**). It
+takes the team to level 8, The Warlord's Hall.
 
 </details>
 

@@ -102,7 +102,8 @@ public:
     int playerCount() const { return (int)players.size(); }
     void setPlayerPosition(int id, float x, float y);
     void setCharacter(int id, int character);
-    void requestFinalLevel(int id);
+    void requestFinalLevel(int id);   // the level-one codes: straight to the last map,
+    void requestHalfwayLevel(int id); // or to the one halfway there
     void applyPlayerMessage(int id, const std::string &message);
     void addBullet(float x, float y, float vx, float vy);
 
@@ -133,6 +134,7 @@ private:
     };
 
     void startLevel(int number, int map); // a fresh level: new coins, no bad guys yet
+    void skipFromLevelOne(int id, int map);
     void spawnStartingEnemies();
     void addEnemy(int kind, Point middle);
     void callScouts(Rect captain);

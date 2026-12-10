@@ -170,7 +170,7 @@ struct Game
     Screen screen;
     bool touchControls = false;
     Stick move, fire;
-    std::string codeInput; // last eight direction presses during the first level
+    std::string codeInput; // last eight direction presses during the first level (see codeButton)
     bool stickCentered = true;
     float fireCooldown = 0; // seconds until the fire stick shoots again
 };
@@ -320,20 +320,30 @@ Stick *stickAt(Game &g, SDL_FPoint p)
     return nullptr;
 }
 
-// Treat each key press or deliberate push of the move stick as one direction.
+// Treat each key press or deliberate push of the move stick as one direction. On the first level
+// two codes are listening: the finale code goes to the last level, and the halfway code (half as
+// long: the finale code's opening, turned sideways) goes to the middle one.
 void codeButton(Game &g, char direction)
 {
     if (g.state != GameState::PLAYING || g.session->spectating() ||
         g.session->world().level != 1 || g.session->world().map != 0)
         return;
-    constexpr std::string_view pattern = "UUDDLRLR";
-    if (g.codeInput.size() == pattern.size())
+    constexpr std::string_view finale = "UUDDLRLR", halfway = "LLRR";
+    // Entering the finale code never trips the halfway code on the way. (Nor does a finale code
+    // with one press missing, extra, wrong or swapped, or one started over after a mistake.)
+    static_assert(finale.find(halfway) == std::string_view::npos);
+    if (g.codeInput.size() == finale.size())
         g.codeInput.erase(0, 1);
     g.codeInput += direction;
-    if (g.codeInput == pattern)
+    if (g.codeInput == finale)
     {
         g.codeInput.clear();
         g.session->requestFinalLevel();
+    }
+    else if (g.codeInput.ends_with(halfway))
+    {
+        g.codeInput.clear();
+        g.session->requestHalfwayLevel();
     }
 }
 
