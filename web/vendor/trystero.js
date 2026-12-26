@@ -1,6 +1,7 @@
 // Trystero 0.27.0 (https://github.com/dmotz/trystero), MIT License, Copyright (c) 2021 Dan Motzenbecker.
 // Includes @noble/secp256k1 3.2.0 (https://github.com/paulmillr/noble-secp256k1), MIT License, Copyright (c) 2019 Paul Miller.
 // Bundled into one file with esbuild 0.27.7, unminified; see README.md in this folder to rebuild it.
+// One change of our own, marked "Changed for Knight Survival".
 // Licenses: LICENSE-trystero.txt and LICENSE-noble-secp256k1.txt in this folder.
 
 // node_modules/@trystero-p2p/core/dist/primitives.mjs
@@ -4880,6 +4881,12 @@ var createIdentityHandshake = (deps) => {
     ]);
     const effectiveSelfId = localEndpoint.peerId;
     const peer = peerHandle ?? deps.getPeerHandle?.(remotePeerId);
+    // Changed for Knight Survival (see README.md in this folder): on a very fast connection the data
+    // channel can open just before the browser shows the answer it was given, so wait for that.
+    const pc = peer?.connection;
+    for (let i = 0; i < 200 && pc && !peer.isDead && !(pc.localDescription && pc.remoteDescription); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     const localDtls = extractDtlsFingerprints(peer?.connection?.localDescription?.sdp);
     const remoteDtls = extractDtlsFingerprints(peer?.connection?.remoteDescription?.sdp);
     if (peer?.connection && (!localDtls.length || !remoteDtls.length)) throw mkErr("DTLS fingerprint missing");
