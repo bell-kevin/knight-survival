@@ -1,7 +1,7 @@
 # Knight Survival
 
-A small multiplayer survival shooter written in C++ with SDL2. Play it in your browser with
-friends: no sign-up, no download, no game server.
+A small multiplayer survival shooter for **up to 8 players**, written in C++ with SDL2. Play it in
+your browser with friends: no sign-up, no download, no game server.
 
 ### ▶ [Play now: bell-kevin.github.io/knight-survival](https://bell-kevin.github.io/knight-survival/)
 
@@ -79,8 +79,8 @@ browser's bars slide out of the way. For a full-screen game every time, open it 
 it to your home screen (Share, then Add to Home Screen).
 
 **Playing together:** press **Play now** to join the public lobby, or **Create private room** and
-send the invite link to your friends. Up to 8 knights can play in a room. Nobody needs an
-account, and nothing is installed.
+send the invite link to your friends. Up to 8 knights can play in a room. If it's full, you can
+watch until a spot opens up. Nobody needs an account, and nothing is installed.
 
 If the top right corner says **CAN'T CONNECT TO A PLAYER**, the game found them, but your two
 networks won't let your browsers connect to each other (some guest Wi-Fi and mobile networks
@@ -177,7 +177,7 @@ relays that introduce them, and the STUN servers that help them connect through 
 
 The game started as a desktop SDL2 game with a TCP server for playing over a LAN:
 
-![The original desktop version with two players](screenshotsGIFS/Recording%202026-10-27%20104908.gif)
+![The original desktop version with two players](screenshotsGIFS/original-two-players.gif)
 
 ## Author
 
