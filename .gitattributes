@@ -1,0 +1,2 @@
+# The pictures as C arrays: data, not code. Without this GitHub counts them as C and calls the game C.
+assets/**/*.h linguist-generated
