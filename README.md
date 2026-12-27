@@ -181,4 +181,4 @@ The game started as a desktop SDL2 game with a TCP server for playing over a LAN
 
 ## Author
 
-Kevin Bell · kevinBell@Linux.com · [kevinBell.dev](https://kevinBell.dev/)
+Kevin Bell · kevinBell@Linux.com · [bell-kevin.github.io](https://bell-kevin.github.io/)
