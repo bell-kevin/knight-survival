@@ -29,6 +29,29 @@ export const launch = () =>
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-features=WebRtcHideLocalIpsWithMdns'],
   })
 
+// A network that lets no direct connection through, for openPlayer's `before`. Trystero makes every
+// connection with new RTCPeerConnection; made relay-only, with no relay (TURN) server, one can't
+// reach anybody. Setting window.blocked to false is switching to a network that works, and
+// window.cut() is the other way round: every direct connection breaks, and no new one gets through.
+export function blockedNetwork(blocked = true) {
+  window.blocked = blocked
+  const Real = window.RTCPeerConnection, open = new Set()
+  window.RTCPeerConnection = function (config, ...rest) {
+    const connection = new Real(window.blocked ? {...config, iceTransportPolicy: 'relay'} : config, ...rest)
+    open.add(connection)
+    return connection
+  }
+  window.RTCPeerConnection.prototype = Real.prototype
+  window.cut = () => {
+    window.blocked = true
+    for (const connection of open) connection.close()
+  }
+}
+
+// BACKUP=B,C node gameplay.mjs plays any of the tests with those players on the backup connection
+// (BACKUP=all: everybody)
+const onBackup = name => ['all', ...name.split(' ')].some(n => (process.env.BACKUP || '').split(',').includes(n))
+
 export async function screenshot(target, name) {
   if (SHOTS) await target.screenshot({path: `${SHOTS}/${name}.png`})
 }
@@ -37,6 +60,7 @@ export async function screenshot(target, name) {
 // `before` are functions to run in the page before its own scripts (Playwright's addInitScript).
 export async function openPlayer(browser, name, room, {character, ...contextOptions} = {}, before = []) {
   const context = await browser.newContext({viewport: {width: 1000, height: 860}, ...contextOptions})
+  if (onBackup(name)) await context.addInitScript(blockedNetwork)
   for (const script of before) await context.addInitScript(script)
   const page = await context.newPage()
   page.on('console', m => ['error', 'warning'].includes(m.type()) && log(`[${name}] ${m.type()}: ${m.text()}`))

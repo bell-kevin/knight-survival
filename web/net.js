@@ -5,8 +5,11 @@
 //
 // Players in the same room find each other through public Nostr relays (an open, decentralized
 // protocol: no accounts, no sign-up) and then talk directly, browser to browser, over WebRTC
-// data channels. The relays only help with that first introduction; game traffic never touches
-// them. Trystero (MIT licensed, vendored in ./vendor) does the WebRTC and relay work.
+// data channels. Trystero (MIT licensed, vendored in ./vendor) does the WebRTC and relay work.
+//
+// Two players whose networks won't let them connect directly play over the backup instead: short,
+// locked notes that public relays pass on. See ./backup.js for how, and src/backup.h for how a few
+// notes a second are enough. The C++ side decides who needs it.
 //
 // Copyright (C) 2026 Kevin Bell. SPDX-License-Identifier: GPL-3.0-or-later
 import {joinRoom} from './vendor/trystero.js'
@@ -37,6 +40,11 @@ const ICE_SERVERS = [
   {urls: 'stun:stun.cloudflare.com:3478'},
 ]
 
+// The relays that carry the backup's notes (everyone must use the same ones, in this order). They
+// answered within 0.2 seconds and took a steady stream of notes when this was written, in December
+// 2026. The game stays far below the limit that nos.lol publishes, 100 notes in 10 seconds.
+const BACKUP_RELAYS = ['wss://relay.ditto.pub', 'wss://relay.snort.social', 'wss://relay.primal.net', 'wss://nos.lol']
+
 const MAX_QUEUE = 5000 // events waiting for the game (it pauses in hidden tabs)
 const MAX_MESSAGE = 32768 // longest message we accept from a peer, in characters
 
@@ -44,12 +52,13 @@ const queue = []
 let room = null
 let channel = null
 let selfPeerId = ''
+let backup = null
 
 // Past MAX_QUEUE, the oldest message is dropped (the game only needs the latest world anyway),
 // but never any other event.
 const push = event => {
   if (queue.length >= MAX_QUEUE) {
-    const oldest = queue.findIndex(e => e[0] === 'M')
+    const oldest = queue.findIndex(e => e[0] === 'M' || e[0] === 'N')
     if (oldest < 0) return
     queue.splice(oldest, 1)
   }
@@ -65,6 +74,7 @@ function connect(roomName) {
   } catch (err) {
     console.warn('[net] could not join room:', err)
     room = null
+    startBackup(roomName, crypto.randomUUID().replaceAll('-', '').slice(0, 20))
     return
   }
   channel = room.makeAction('msg')
@@ -79,8 +89,59 @@ function connect(roomName) {
     // The relays found us a peer, but our networks won't let us connect (Trystero tries again)
     if (err.code === 'peer-connect-failed' && err.peerId) push(`F ${err.peerId}`)
   })
-  room.getSelf().then(self => (selfPeerId = self.peerId), () => {})
+  room.getSelf().then(self => startBackup(roomName, self.peerId), () => {})
 }
+
+// Runs backup.js in a worker, or on this page where a worker can't start.
+function startBackup(roomName, me) {
+  selfPeerId = me
+  const start = {room: roomName, app: APP_ID, me, relays: BACKUP_RELAYS}
+  const on = {
+    note: (from, text) => text.length <= MAX_MESSAGE && push(`N ${from} ${text.replace(/[\r\n]/g, ' ')}`),
+    up: () => push('U relay'),
+  }
+  const onThisPage = () => {
+    if (backup) return
+    backup = {post: () => {}, wake: () => {}}
+    import('./backup.js').then(
+      ({openBackup}) => (backup = openBackup(start, on)),
+      err => console.warn('[net] no backup connection:', err),
+    )
+  }
+  let worker
+  try {
+    worker = new Worker(new URL('./backup.js', import.meta.url), {type: 'module'})
+  } catch {
+    return onThisPage()
+  }
+  worker.onerror = onThisPage // too old for workers like this (does nothing once it has loaded)
+  worker.onmessage = ({data}) => {
+    if (data.loaded) {
+      worker.postMessage({start})
+      backup = {post: (to, text) => worker.postMessage({to, text}), wake: () => worker.postMessage({wake: true})}
+    } else if (data.up) on.up()
+    else on.note(data.from, data.text)
+  }
+}
+
+// Phones drop connections without a word when they sleep or change networks. The relays are the
+// quickest way back to the others, so connect to them again right away.
+let hiddenAt = 0
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') hiddenAt ||= Date.now()
+  else {
+    if (hiddenAt && Date.now() - hiddenAt > 3000) backup?.wake()
+    hiddenAt = 0
+  }
+})
+window.addEventListener('pageshow', e => e.persisted && backup?.wake())
+window.addEventListener('online', () => backup?.wake())
+let network = navigator.connection?.type // Wi-Fi, mobile data... (only Android tells)
+navigator.connection?.addEventListener?.('change', () => {
+  if (navigator.connection.type === network) return
+  network = navigator.connection.type
+  backup?.wake()
+})
 
 // Note: when the tab is hidden the browser pauses the game but we stay connected. The others
 // notice the silence and carry on without us; the C++ side sorts out who hosts when we're back.
@@ -91,6 +152,8 @@ function connect(roomName) {
 //   "L <peer>"            a peer disconnected
 //   "M <peer> <message>"  a peer sent us a message
 //   "F <peer>"            found a peer, but couldn't connect to it (reported again on each retry)
+//   "N <peer> <note>"     a note from a player, over the backup
+//   "U relay"             one more of the backup's relays is listening
 window.KnightNet = {
   join(name) {
     if (!room) connect(name)
@@ -100,6 +163,11 @@ window.KnightNet = {
   },
   send(peer, message) {
     channel?.send(message, {target: peer || null}).catch(() => {})
+  },
+  // Leaves a note over the backup for these players (ids with commas between them), or for
+  // everybody in the room ("")
+  post(peers, note) {
+    backup?.post(peers ? peers.split(',') : [], note)
   },
   selfId() {
     return selfPeerId

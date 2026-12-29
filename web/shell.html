@@ -329,14 +329,17 @@
         other players in your room through public <a href="https://nostr.com/">Nostr</a> relays, then talks to them
         directly with WebRTC. One player's browser runs the world; if they leave, another player takes over and the
         score carries on.</p>
-      <p>If the game says it can't connect to a player, it found them, but your two networks won't let your browsers
-        connect to each other (some guest Wi-Fi and mobile networks don't). Switch one of you between Wi-Fi and mobile
-        data: the game keeps trying, and puts you together as soon as it gets through.</p>
+      <p>On mobile data, two phones often can't connect directly. The game then connects them another way by itself:
+        those public relays pass on a few locked messages a second, still free and without an account. The top right
+        corner says BACKUP CONNECTION while it does. If it says it can't connect to a player, neither way gets through:
+        reload the page on both sides, or try another network. The game keeps trying, and puts you together as soon as
+        it gets through.</p>
     </section>
     <section>
       <h3>Privacy and freedom</h3>
       <p>No cookies, no analytics, nothing stored. Like any peer-to-peer game, the players in your room (and the relays
-        that introduce you) can see your IP address. The whole game is free software under the
+        that introduce you) can see your IP address. The relays can't read what goes over the backup connection unless
+        they know the room's name, as everybody does for the public lobby. The whole game is free software under the
         <a href="LICENSE.txt">GNU GPL v3</a>: <a href="https://github.com/bell-kevin/knight-survival">read it, change it, share it</a>.</p>
     </section>
   </div>

@@ -82,10 +82,13 @@ it to your home screen (Share, then Add to Home Screen).
 send the invite link to your friends. Up to 8 knights can play in a room. If it's full, you can
 watch until a spot opens up. Nobody needs an account, and nothing is installed.
 
-If the top right corner says **CAN'T CONNECT TO A PLAYER**, the game found them, but your two
-networks won't let your browsers connect to each other (some guest Wi-Fi and mobile networks
-don't). Switch one of you between Wi-Fi and mobile data: the game keeps trying, and puts you
-together as soon as it gets through.
+**On mobile data** two phones often can't connect to each other directly. The game then connects
+them another way by itself, still free and without an account, a few seconds later than usual. The
+top right corner says **BACKUP CONNECTION** while it does.
+
+If the corner says **CAN'T CONNECT TO A PLAYER**, neither way gets through. Reload the page on both
+sides, in case one of them is from before the backup connection was added, or try another network.
+The game keeps trying, and puts you together as soon as it gets through.
 
 ## How it works
 
@@ -93,9 +96,7 @@ GitHub Pages can only host files, so there is no game server. Instead:
 
 1. The C++ game is compiled to WebAssembly with [Emscripten](https://emscripten.org/).
 2. Browsers in the same room find each other through public [Nostr](https://nostr.com/) relays
-   (an open, decentralized protocol), then connect directly to each other with WebRTC. No
-   server relays the game itself, so when two players' networks won't allow a direct
-   connection, the game tells them so and suggests switching networks.
+   (an open, decentralized protocol), then connect directly to each other with WebRTC.
 3. One player's browser, the **host**, runs the same world simulation as the native server
    ([`src/world.cpp`](src/world.cpp)). Everyone else sends the host their position and shots,
    and the host sends the whole world back 30 times a second, using the same text protocol as
@@ -103,14 +104,24 @@ GitHub Pages can only host files, so there is no game server. Instead:
 4. When the host leaves, or its tab is hidden and the browser pauses it, another player takes
    over from the last snapshot, so the game and the score carry on. A host that comes back
    just joins in as a guest.
+5. When two players' networks won't allow a direct connection, they play over the **backup**:
+   the same kind of public relays pass on their messages, locked with a key made from the room's
+   name. Relays are meant for short notes, so instead of 30 updates a second, each player sends
+   about 3, well within what the relays allow. In between, a guest's browser runs the same rules
+   on its own copy of the world, a moment ahead of the last update, so everything keeps moving,
+   and its own shots and coins count at once ([`src/backup.h`](src/backup.h)). One room
+   can have players on both kinds of connection, and as soon as a direct one opens, it takes over.
 
 All the game logic, including who hosts and how worlds merge, is C++
-([`src/session_web.cpp`](src/session_web.cpp)). The only JavaScript is the page itself and
+([`src/session_web.cpp`](src/session_web.cpp)). The only JavaScript is the page itself,
 [`web/net.js`](web/net.js), which just passes text messages between browsers using
-[Trystero](https://github.com/dmotz/trystero).
+[Trystero](https://github.com/dmotz/trystero), and [`web/backup.js`](web/backup.js), which does the
+same through the relays.
 
 **Privacy:** no cookies, no analytics, no accounts, nothing stored. Like in any peer-to-peer
-game, the players in your room (and the relays that introduce you) can see your IP address.
+game, the players in your room (and the relays that introduce you) can see your IP address. The
+relays can't read what goes over the backup, unless they know the room's name, as everybody does for
+the public lobby.
 
 ## Building it yourself
 
@@ -153,13 +164,14 @@ Run the tests with `ctest --test-dir build`. Every push to `main` is built and t
 | [`src/level.cpp`](src/level.cpp) | Reads the level maps, and finds the way around their walls |
 | [`maps/`](maps/) | The levels, made with Tiled ([how to make one](maps/README.md)) |
 | [`src/session_web.cpp`](src/session_web.cpp) | Online play in the browser: hosting, joining, host hand-over |
+| [`src/backup.cpp`](src/backup.cpp) | Playing on smoothly between the few updates of the backup connection |
 | [`src/session_native.cpp`](src/session_native.cpp), [`src/net.h`](src/net.h) | Native play: TCP client, or solo |
 | [`server/server.cpp`](server/server.cpp) | LAN server for the native game |
 | [`client/client.cpp`](client/client.cpp) | Terminal client for poking at the server |
 | [`src/font.h`](src/font.h) | The tiny pixel font for the score and labels |
-| [`web/`](web/) | The web page (and what makes it a home-screen app), the message relay script and the vendored Trystero library |
+| [`web/`](web/) | The web page (and what makes it a home-screen app), the scripts that carry the messages and the vendored Trystero library |
 | [`assets/`](assets/) | The knight sprites (8 directions each) and the tiles the levels are made of |
-| [`tests/`](tests/) | Tests for the rules and the message format, and browsers playing together |
+| [`tests/`](tests/) | Tests for the rules, the message format and the backup connection, and browsers playing together |
 
 ## Free software
 
@@ -171,7 +183,8 @@ their own MIT licenses.
 Everything it is built with is free software too: SDL2 (zlib), Emscripten (MIT/NCSA),
 Trystero and noble-secp256k1 (MIT), CMake (BSD), and the levels are drawn with Tiled (GPL). The page loads nothing from other websites:
 everything comes from this repository, apart from the connections to other players, the Nostr
-relays that introduce them, and the STUN servers that help them connect through home routers.
+relays that introduce them and carry the backup, and the STUN servers that help them connect
+through home routers.
 
 ## History
 

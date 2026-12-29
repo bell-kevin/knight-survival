@@ -3,6 +3,7 @@
 // Copyright (C) 2026 Kevin Bell. SPDX-License-Identifier: GPL-3.0-or-later
 #include "world.h"
 #include "characters.h"
+#include "text.h"
 
 #include <algorithm>
 #include <cctype>
@@ -114,7 +115,7 @@ void World::addEnemy(int kind, Point middle)
         return;
     kind = kind >= 0 && kind < ENEMY_KINDS ? kind : RED_KNIGHT;
     const EnemyType &type = enemyType(kind);
-    enemies.push_back({{middle.x - type.size / 2, middle.y - type.size / 2, type.size, type.size}, kind, type.health, 0});
+    enemies.push_back({{middle.x - type.size / 2, middle.y - type.size / 2, type.size, type.size}, kind, type.health, 0, {}, ++lastEnemyId});
 }
 
 void World::callScouts(Rect captain)
@@ -170,7 +171,13 @@ void World::seed(const Snapshot &s)
         int kind = e.kind >= 0 && e.kind < ENEMY_KINDS ? e.kind : RED_KNIGHT;
         const EnemyType &type = enemyType(kind);
         int health = e.health > 0 ? std::min(e.health, type.health) : type.health;
-        enemies.push_back({{e.x, e.y, type.size, type.size}, kind, health, 0, e.charge});
+        enemies.push_back({{e.x, e.y, type.size, type.size}, kind, health, e.hurt ? HURT_TIME : 0, e.charge, e.id});
+        lastEnemyId = std::max(lastEnemyId, e.id);
+    }
+    for (Enemy &e : enemies)
+    {
+        if (e.id <= 0) // the text of a snapshot doesn't say which one it is
+            e.id = ++lastEnemyId;
     }
     bullets.clear();
     for (auto &b : s.bullets)
@@ -253,9 +260,9 @@ void World::requestHalfwayLevel(int id)
     skipFromLevelOne(id, (int)levels_->levels.size() / 2);
 }
 
-void World::addBullet(float x, float y, float vx, float vy)
+void World::addBullet(float x, float y, float vx, float vy, float late)
 {
-    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(vx) || !std::isfinite(vy))
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(late))
         return;
     if ((int)bullets.size() >= MAX_BULLETS)
         return;
@@ -269,7 +276,85 @@ void World::addBullet(float x, float y, float vx, float vy)
     }
     x = std::clamp(x, 0.0f, (float)W);
     y = std::clamp(y, 0.0f, (float)H);
-    bullets.push_back({{x, y, BULLET_SIZE, BULLET_SIZE}, vx, vy});
+    Bullet bullet{{x, y, BULLET_SIZE, BULLET_SIZE}, vx, vy};
+    for (; late > 0; late -= TICK)
+    {
+        if (!fly(bullet, std::min(late, TICK)) || hit(bullet))
+            return;
+    }
+    bullets.push_back(bullet);
+}
+
+void World::walkPlayer(int id, float dx, float dy)
+{
+    for (auto &p : players)
+    {
+        if (p.id == id && p.rect.x >= 0)
+            level().slide(p.rect, dx, dy);
+    }
+}
+
+bool World::fly(Bullet &bullet, float dt) const
+{
+    Rect &r = bullet.rect;
+    r.x += bullet.vx * dt;
+    r.y += bullet.vy * dt;
+    bool offScreen = r.x < 0 || r.x > W || r.y < 0 || r.y > H;
+    return !offScreen && !level().wall((int)std::floor((r.x + BULLET_SIZE / 2) / CELL), (int)std::floor((r.y + BULLET_SIZE / 2) / CELL));
+}
+
+// A bullet that touches a bad guy is used up, and takes one of its hits. The hit that beats it
+// wins the team its points (10 for a red knight, more for the tougher kinds).
+bool World::hit(const Bullet &bullet)
+{
+    auto e = std::find_if(enemies.begin(), enemies.end(), [&](const Enemy &enemy) { return checkCollision(bullet.rect, enemy.rect); });
+    if (e == enemies.end())
+        return false;
+    e->hurt = HURT_TIME;
+    if (--e->health <= 0)
+    {
+        score += enemyType(e->kind).points;
+        enemies.erase(e);
+    }
+    else if (e->kind == CAPTAIN && e->health == enemyType(CAPTAIN).health / 2 && !guessing)
+        callScouts(e->rect); // health only goes down, so each captain gets one call
+    return true;
+}
+
+// A coin is a point, and another coin appears. Every 5 points brings a bad guy, and enough coins
+// open the doors.
+void World::collect(size_t coin)
+{
+    score++;
+    if (coinsLeft > 0)
+        coinsLeft--;
+    if (guessing)
+    {
+        coins.erase(coins.begin() + (std::ptrdiff_t)coin);
+        return;
+    }
+    Point spot = randomCoinSpot();
+    coins[coin].x = spot.x;
+    coins[coin].y = spot.y;
+    if (score % POINTS_PER_ENEMY == 0 && (int)enemies.size() < MAX_ENEMIES)
+    {
+        EnemySpot e = randomEnemySpot();
+        addEnemy(e.kind, {e.x, e.y});
+    }
+}
+
+void World::claimCoin(int id, float x, float y)
+{
+    if (!hasPlayer(id))
+        return;
+    for (size_t i = 0; i < coins.size(); i++)
+    {
+        if (std::fabs(coins[i].x - x) < 1.5f && std::fabs(coins[i].y - y) < 1.5f)
+        {
+            collect(i);
+            return;
+        }
+    }
 }
 
 void World::step(float dt)
@@ -278,64 +363,36 @@ void World::step(float dt)
     for (auto &e : enemies)
         e.hurt = std::max(0.0f, e.hurt - dt);
 
-    // Bullets fly, and disappear off screen or in a wall
-    for (auto it = bullets.begin(); it != bullets.end();)
+    // Bullets fly, and disappear off screen, in a wall, or when they hit a bad guy
+    size_t flying = 0;
+    for (Bullet b : bullets)
     {
-        it->rect.x += it->vx * dt;
-        it->rect.y += it->vy * dt;
-        float middleX = it->rect.x + BULLET_SIZE / 2, middleY = it->rect.y + BULLET_SIZE / 2;
-        bool offScreen = it->rect.x < 0 || it->rect.x > W || it->rect.y < 0 || it->rect.y > H;
-        if (offScreen || map.wall((int)std::floor(middleX / CELL), (int)std::floor(middleY / CELL)))
-            it = bullets.erase(it);
-        else
-            ++it;
+        if (fly(b, dt))
+            bullets[flying++] = b;
     }
+    bullets.resize(flying);
+    std::erase_if(bullets, [&](const Bullet &b) { return hit(b); });
 
-    // A bullet that touches a bad guy is used up, and takes one of its hits. The hit that beats it
-    // wins the team its points (10 for a red knight, more for the tougher kinds).
-    for (auto b = bullets.begin(); b != bullets.end();)
-    {
-        auto e = std::find_if(enemies.begin(), enemies.end(), [&](const Enemy &enemy) { return checkCollision(b->rect, enemy.rect); });
-        if (e == enemies.end())
-        {
-            ++b;
-            continue;
-        }
-        b = bullets.erase(b);
-        e->hurt = HURT_TIME;
-        if (--e->health <= 0)
-        {
-            score += enemyType(e->kind).points;
-            enemies.erase(e);
-        }
-        else if (e->kind == CAPTAIN && e->health == enemyType(CAPTAIN).health / 2)
-            callScouts(e->rect); // health only goes down, so each captain gets one call
-    }
-
-    // A player who touches a coin gets a point. Every 5 points brings a bad guy, and enough coins
-    // open the doors.
+    // Players pick up the coins they touch
     for (auto &player : players)
     {
-        for (auto &coin : coins)
+        if (guessing && player.id != guesser)
+            continue;
+        for (size_t i = 0; i < coins.size(); i++)
         {
-            if (checkCollision(player.rect, coin))
-            {
-                score++;
-                if (coinsLeft > 0)
-                    coinsLeft--;
-                Point spot = randomCoinSpot();
-                coin.x = spot.x;
-                coin.y = spot.y;
-                if (score % POINTS_PER_ENEMY == 0 && (int)enemies.size() < MAX_ENEMIES)
-                {
-                    EnemySpot e = randomEnemySpot();
-                    addEnemy(e.kind, {e.x, e.y});
-                }
-            }
+            if (!checkCollision(player.rect, coins[i]))
+                continue;
+            if (guessing)
+                taken.push_back({coins[i].x, coins[i].y});
+            collect(i);
+            if (guessing)
+                i--;
         }
     }
 
     moveEnemies(dt);
+    if (guessing)
+        return; // the rest is up to the host
 
     // Somebody walked through an open door: everybody goes on to the level behind it
     if (coinsLeft == 0)
@@ -511,7 +568,7 @@ Snapshot World::snapshot(int hostId) const
     for (auto &c : coins)
         s.coins.push_back({c.x, c.y});
     for (auto &e : enemies)
-        s.enemies.push_back({e.rect.x, e.rect.y, e.kind, e.health, e.hurt > 0, e.charge});
+        s.enemies.push_back({e.rect.x, e.rect.y, e.kind, e.health, e.hurt > 0, e.charge, e.id});
     for (auto &b : bullets)
         s.bullets.push_back({b.rect.x, b.rect.y, b.vx, b.vy});
     return s;
@@ -520,56 +577,6 @@ Snapshot World::snapshot(int hostId) const
 // ---------------------------------------------------------------------------------------------
 // Text encoding of a snapshot
 // ---------------------------------------------------------------------------------------------
-
-namespace
-{
-// Adds a number to a message, rounded to a whole pixel (like the original server)
-void add(std::string &msg, double value)
-{
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), " %.0f", value);
-    msg += buf;
-}
-
-// Reads numbers one after another from a line, rejecting anything that isn't a sane number.
-struct Reader
-{
-    const char *p;
-
-    bool end()
-    {
-        while (std::isspace((unsigned char)*p))
-            ++p;
-        return *p == '\0';
-    }
-
-    bool number(double &out)
-    {
-        char *end = nullptr;
-        out = std::strtod(p, &end);
-        if (end == p || !std::isfinite(out) || std::fabs(out) > 1e15)
-            return false;
-        p = end;
-        return true;
-    }
-    bool number(float &out)
-    {
-        double d;
-        if (!number(d) || std::fabs(d) > 1e6)
-            return false;
-        out = (float)d;
-        return true;
-    }
-    bool count(int &out, int max)
-    {
-        double d;
-        if (!number(d) || d < 0 || d > max || d != std::floor(d))
-            return false;
-        out = (int)d;
-        return true;
-    }
-};
-} // namespace
 
 // Both network transports associate the sender with an existing player before calling here.
 void World::applyPlayerMessage(int id, const std::string &message)
