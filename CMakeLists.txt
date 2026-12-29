@@ -42,7 +42,7 @@ file(WRITE ${CMAKE_BINARY_DIR}/levels.cpp.new "${LEVELS_SOURCE}")
 configure_file(${CMAKE_BINARY_DIR}/levels.cpp.new ${CMAKE_BINARY_DIR}/levels.cpp COPYONLY) # only touched when it changes
 
 # The game rules, shared by the server, the native game and the web game
-add_library(world STATIC src/world.cpp src/level.cpp ${CMAKE_BINARY_DIR}/levels.cpp)
+add_library(world STATIC src/world.cpp src/level.cpp src/backup.cpp ${CMAKE_BINARY_DIR}/levels.cpp)
 target_include_directories(world PUBLIC src)
 target_compile_options(world PRIVATE ${WARNINGS})
 
@@ -76,7 +76,7 @@ if(EMSCRIPTEN)
 
     # Everything else the page needs goes next to it
     add_custom_command(TARGET knight-survival POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy ${WEB_DIR}/net.js ${WEB_DIR}/favicon.png ${WEB_DIR}/preview.png
+        COMMAND ${CMAKE_COMMAND} -E copy ${WEB_DIR}/net.js ${WEB_DIR}/backup.js ${WEB_DIR}/favicon.png ${WEB_DIR}/preview.png
                 ${WEB_DIR}/manifest.webmanifest ${WEB_DIR}/icon-180.png ${WEB_DIR}/icon-192.png ${WEB_DIR}/icon-512.png ${SITE_DIR}
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${WEB_DIR}/vendor ${SITE_DIR}/vendor
         COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/LICENSE ${SITE_DIR}/LICENSE.txt
@@ -112,4 +112,10 @@ else()
     target_link_libraries(world-test PRIVATE world)
     target_compile_options(world-test PRIVATE ${WARNINGS})
     add_test(NAME world COMMAND world-test)
+
+    # ...and for playing over the backup connection
+    add_executable(backup-test tests/backup_test.cpp)
+    target_link_libraries(backup-test PRIVATE world)
+    target_compile_options(backup-test PRIVATE ${WARNINGS})
+    add_test(NAME backup COMMAND backup-test)
 endif()

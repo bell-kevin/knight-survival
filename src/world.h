@@ -10,6 +10,7 @@
 
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "level.h" // the field, its walls and doors, and the kinds of bad guys
@@ -61,6 +62,7 @@ struct EnemyState
     int health = 0;        // hits it can still take (0 when seeding a world: all of its kind's)
     bool hurt = false;     // a bullet just hit it
     LancerCharge charge{};
+    int id = 0;            // which one it is, while one host runs the world (not in the text below)
 };
 
 // Everything a client needs to draw a frame, and everything a new host needs to take over.
@@ -105,11 +107,23 @@ public:
     void requestFinalLevel(int id);   // the level-one codes: straight to the last map,
     void requestHalfwayLevel(int id); // or to the one halfway there
     void applyPlayerMessage(int id, const std::string &message);
-    void addBullet(float x, float y, float vx, float vy);
+    // `late`: it was fired this many seconds ago, so it has already flown that far (and may have hit)
+    void addBullet(float x, float y, float vx, float vy, float late = 0);
+    void walkPlayer(int id, float dx, float dy); // a living player walks, stopping at walls
+    void claimCoin(int id, float x, float y);    // this player picked up the coin that's here
 
     void step(float dt); // move everything forward by dt seconds
     Snapshot snapshot(int hostId) const;
     double epoch() const { return epoch_; }
+    int number() const { return levelNumber; }
+
+    // Turns this into a guest's guess at how the host's world goes on (see backup.h). It leaves
+    // everything only the host can know to the host: where the next coin or bad guy appears, who
+    // goes through a door, and when the world starts over. This player's coins are gone when
+    // touched, and takenCoins() says which they were; the other players' coins stay.
+    void guessFor(int id) { guessing = true, guesser = id; }
+    std::vector<Point> takenCoins() { return std::exchange(taken, {}); } // since the last call
+
     const Level &level() const { return levels_->levels[(size_t)mapIndex]; } // the map being played
 
 private:
@@ -131,12 +145,16 @@ private:
         int health; // hits it can still take
         float hurt; // seconds it still flashes for
         LancerCharge charge{};
+        int id = 0;
     };
 
     void startLevel(int number, int map); // a fresh level: new coins, no bad guys yet
     void skipFromLevelOne(int id, int map);
     void spawnStartingEnemies();
     void addEnemy(int kind, Point middle);
+    bool fly(Bullet &bullet, float dt) const; // false: it left the field or hit a wall
+    bool hit(const Bullet &bullet);           // true: it hit a bad guy, and is used up
+    void collect(size_t coin);
     void callScouts(Rect captain);
     void advanceCharge(Enemy &lancer, float dt);
     void moveEnemies(float dt);
@@ -154,4 +172,9 @@ private:
     std::vector<Rect> coins;
     std::vector<Enemy> enemies;
     std::vector<Bullet> bullets;
+    int lastEnemyId = 0;
+
+    bool guessing = false; // see guessFor
+    int guesser = 0;
+    std::vector<Point> taken;
 };

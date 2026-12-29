@@ -23,9 +23,12 @@ Nostr relays and WebRTC, the same way people play on the website. They check tha
   away (and comes back) with the bars,
 - on a connection so fast that it opens before the browser shows the other player's answer, players
   still get together,
-- when one player's network lets nothing through, both players are told they can't connect, with
-  a tip to try another network, and once it lets them through they end up in one world and the
-  tip goes away (and a player that's gone is forgotten after 2.5 minutes),
+- players whose networks don't let them connect directly play over the backup connection, together
+  with players who can: they get into one world, their coins count, a direct connection that breaks
+  is replaced without losing the game, and one that opens after all takes over,
+- when the backup doesn't get through either, both players are told they can't connect, with a tip
+  what to try, and once they get through they end up in one world and the tip goes away (and a
+  player that's gone is forgotten after 2.5 minutes),
 - the landing page loads cleanly and private-room invite links work.
 
 They need Node.js and an internet connection (the relays are public servers on the internet).
@@ -44,6 +47,9 @@ npm test
 
 Each test also runs on its own and can save screenshots:
 `node multiplayer.mjs http://localhost:8080/ /tmp/screenshots`
+
+To play a whole test on the backup connection, name the players who can't connect directly:
+`BACKUP=all node gameplay.mjs`, or `BACKUP=B,C node multiplayer.mjs`.
 
 The tests peek into the game with `Module.ccall('knight_debug_state', 'string')`, which returns
 what that browser's game thinks is going on (see `debugJson` in `src/session_web.cpp`).

@@ -19,7 +19,9 @@ npx esbuild entry.mjs --bundle --format=esm --target=es2022 --legal-comments=inl
 Then copy `trystero.js` here, keeping the header comment at the top of the current file, and
 update the version numbers in it and in this README.
 
-There is one change of our own, marked "Changed for Knight Survival": before two players check each
+There are two changes of our own, marked "Changed for Knight Survival". The file also exports noble's
+`schnorr`, which `web/backup.js` signs its notes with (add `export {schnorr} from '@noble/secp256k1'` to
+`entry.mjs`). And before two players check each
 other's identity, wait until the browser shows both sides of the connection. Trystero 0.27.0 gives up
 right away with "DTLS fingerprint missing", and then the two stay apart for up to a minute. Carry the
 change over when you rebuild, unless `tests/browser/fast.mjs` passes without it.

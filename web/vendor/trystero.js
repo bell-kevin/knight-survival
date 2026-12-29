@@ -1,7 +1,7 @@
 // Trystero 0.27.0 (https://github.com/dmotz/trystero), MIT License, Copyright (c) 2021 Dan Motzenbecker.
 // Includes @noble/secp256k1 3.2.0 (https://github.com/paulmillr/noble-secp256k1), MIT License, Copyright (c) 2019 Paul Miller.
 // Bundled into one file with esbuild 0.27.7, unminified; see README.md in this folder to rebuild it.
-// One change of our own, marked "Changed for Knight Survival".
+// Two changes of our own, marked "Changed for Knight Survival".
 // Licenses: LICENSE-trystero.txt and LICENSE-noble-secp256k1.txt in this folder.
 
 // node_modules/@trystero-p2p/core/dist/primitives.mjs
@@ -9670,5 +9670,6 @@ var defaultRelayUrls = [
   "wss://yabu.me"
 ];
 export {
-  joinRoom
+  joinRoom,
+  schnorr // Changed for Knight Survival: web/backup.js signs its notes with this
 };

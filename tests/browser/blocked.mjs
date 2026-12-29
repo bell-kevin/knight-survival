@@ -1,13 +1,14 @@
-// Players the relays introduce, but whose networks won't let them connect to each other (some
-// guest Wi-Fi and mobile networks don't, and there is no relay server to fall back on): instead
-// of "waiting for players", both are told they can't connect, with a tip to try another network.
+// Players the relays introduce, but whose networks won't let them connect to each other, and who
+// can't use the backup connection either (here one has a page from before there was one): instead
+// of "waiting for players", both are told they can't connect, with a tip what to try.
 // When one of them can get through after all, they end up together and the tip goes away.
+// (For the backup connection itself, see backup.mjs.)
 // Usage: node blocked.mjs [site-url] [screenshot-folder]
 //
 // Copyright (C) 2026 Kevin Bell. SPDX-License-Identifier: GPL-3.0-or-later
-import {check, finish, launch, log, openPlayer, randomRoom, screenshot, sleep, state, states, together, waitFor} from './common.mjs'
+import {blockedNetwork, check, finish, launch, log, openPlayer, randomRoom, screenshot, sleep, state, states, together, waitFor} from './common.mjs'
 
-const HINT = "CAN'T CONNECT TO A PLAYER\nTRY MOBILE DATA OR OTHER WI-FI"
+const HINT = "CAN'T CONNECT TO A PLAYER\nBOTH RELOAD, OR TRY OTHER WI-FI"
 
 // What the top right corner says, below the room's name
 const said = async player => (await state(player)).status.split('\n').slice(1).join('\n')
@@ -20,16 +21,9 @@ function clockControl() {
   window.skipAhead = ms => (ahead += ms)
 }
 
-// A network that lets nothing through. Trystero makes every connection with new
-// RTCPeerConnection; made relay-only, with no relay (TURN) server, one can't reach anybody.
-// Setting window.blocked to false is switching to a network that works.
-function blockedNetwork() {
-  window.blocked = true
-  const Real = window.RTCPeerConnection
-  window.RTCPeerConnection = function (config, ...rest) {
-    return new Real(window.blocked ? {...config, iceTransportPolicy: 'relay'} : config, ...rest)
-  }
-  window.RTCPeerConnection.prototype = Real.prototype
+// A page without the backup connection, like the ones from before there was one
+function noBackup() {
+  window.Worker = class {} // never loads web/backup.js
 }
 
 // Made-up events from web/net.js, handed to the game ahead of the real ones
@@ -67,13 +61,13 @@ await solo.context.close()
 // 2. For real, over the relays: B's network lets nothing through
 const room = randomRoom('blocked')
 const A = await openPlayer(browser, 'A', room)
-const B = await openPlayer(browser, 'B', room, {}, [blockedNetwork])
+const B = await openPlayer(browser, 'B', room, {}, [blockedNetwork, noBackup])
 check(
   await waitFor("both told they can't connect",
     async () => (await states([A, B])).every(s => s.unreachable === 1 && s.players === 1), 120000),
   "two players who can't connect are both told so")
 const [a, b] = await states([A, B])
-check(a.status.endsWith(HINT) && b.status.endsWith(HINT), 'both get the tip to try another network')
+check(a.status.endsWith(HINT) && b.status.endsWith(HINT), 'both get the tip')
 await screenshot(A.page, 'cant-connect-for-real')
 
 // B switches to a network that works: the next try gets through
